@@ -1,0 +1,88 @@
+name: Update Baltic Predictions
+
+on:
+  schedule:
+    - cron: "15 1,7,13,19 * * *"
+  workflow_dispatch:
+    inputs:
+      force_backfill:
+        description: "Force full historical backfill instead of incremental update"
+        required: false
+        default: false
+        type: boolean
+
+permissions:
+  contents: write
+
+concurrency:
+  group: update-predictions
+  cancel-in-progress: false
+
+jobs:
+  predict:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up uv
+        uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+
+      - name: Install Python 3.12
+        run: uv python install 3.12
+
+      - name: Sync dependencies
+        run: uv sync --frozen
+
+      - name: Download cached Parquet history
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p data
+          if [ "${{ inputs.force_backfill }}" != "true" ]; then
+            gh release download dataset-latest -p history.parquet -D data || \
+              echo "No existing dataset-latest release found; running initial backfill."
+          fi
+
+      - name: Run Baltic price prediction pipeline
+        env:
+          ENTSO_E_API_KEY: ${{ secrets.ENTSO_E_API_KEY }}
+        run: uv run nordpool-lv run --db data/history.parquet --output output --zones lv,ee,lt
+
+      - name: Upload updated Parquet history to dataset-latest release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if gh release view dataset-latest >/dev/null 2>&1; then
+            gh release upload dataset-latest data/history.parquet --clobber
+          else
+            gh release create dataset-latest data/history.parquet \
+              --title "Baltic Nord Pool Dataset Cache" \
+              --notes "Automated Parquet historical feature cache used by the prediction workflow."
+          fi
+
+      - name: Publish JSON outputs to orphan predictions branch
+        run: |
+          TMP_DIR="$(mktemp -d)"
+          cp -R output/* "$TMP_DIR/"
+          cat > "$TMP_DIR/README.md" <<'EOF'
+          # Published Predictions (`predictions` branch)
+
+          This orphan branch is force-updated by GitHub Actions and contains only the latest JSON prediction outputs for `LV`, `EE`, and `LT`.
+
+          - `index.json`
+          - `lv/forecast.json`, `lv/prediction.json`, `lv/prediction_scaled.json`, `lv/averages.json`
+          - `ee/forecast.json`, `ee/prediction.json`, `ee/prediction_scaled.json`, `ee/averages.json`
+          - `lt/forecast.json`, `lt/prediction.json`, `lt/prediction_scaled.json`, `lt/averages.json`
+          EOF
+          cd "$TMP_DIR"
+          git init -b predictions
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add .
+          TIMESTAMP="$(date -u +'%Y-%m-%dT%H:%M:%SZ')"
+          git commit -m "Update Baltic electricity price predictions (${TIMESTAMP})"
+          git remote add origin "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git"
+          git push --force origin predictions
