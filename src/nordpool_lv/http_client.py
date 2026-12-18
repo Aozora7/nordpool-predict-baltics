@@ -68,4 +68,6 @@ def get_json(
                 time.sleep(wait_s)
             else:
                 break
-    raise RuntimeError(f"GET {url} failed after {max_retries + 1} attempts: {last_exc}") from last_exc
+    raise RuntimeError(
+        f"GET {url} failed after {max_retries + 1} attempts: {last_exc}"
+    ) from last_exc
