@@ -45,7 +45,7 @@ def export_zone_predictions(
     """Export forecast.json, prediction.json, prediction_scaled.json, and averages.json."""
     tz_name = ZONE_TIMEZONES[zone]
     tz = ZoneInfo(tz_name)
-    now_ts = now_utc if now_utc is not None else pd.Timestamp.utcnow()
+    now_ts = now_utc if now_utc is not None else pd.Timestamp.now("UTC")
     if now_ts.tzinfo is None:
         now_ts = now_ts.tz_localize("UTC")
     else:

@@ -12,8 +12,8 @@ def add_derived_features(df: pd.DataFrame) -> pd.DataFrame:
     ts = pd.to_datetime(out["timestamp"], utc=True)
 
     out["year"] = ts.dt.year
-    day_of_year = ts.dt.dayofyear
-    day_of_week = ts.dt.dayofweek + 1
+    day_of_year = ts.dt.day_of_year
+    day_of_week = ts.dt.day_of_week + 1
     hour = ts.dt.hour
 
     out["day_of_year_sin"] = np.sin(2 * np.pi * day_of_year / 365.25)

@@ -52,7 +52,7 @@ def fetch_river_discharge(
     sess = session or build_session()
     start_d = pd.Timestamp(start_date).date()
     end_d = pd.Timestamp(end_date).date()
-    today_utc = pd.Timestamp.utcnow().date()
+    today_utc = pd.Timestamp.now("UTC").date()
     hist_cap = today_utc - timedelta(days=2)
 
     lat_str = ",".join(str(s.latitude) for s in RIVER_STATIONS)

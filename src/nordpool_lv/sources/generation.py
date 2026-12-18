@@ -38,7 +38,7 @@ def fetch_generation(
     """Fetch hourly Baltic onshore wind, Latvia run-of-river hydro, and Finland nuclear MW."""
     sess = session or build_session()
     start_d = pd.Timestamp(start_date).date()
-    today_utc = pd.Timestamp.utcnow().date()
+    today_utc = pd.Timestamp.now("UTC").date()
     end_d = min(pd.Timestamp(end_date).date(), today_utc)
 
     expected_cols = [

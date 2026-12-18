@@ -74,14 +74,20 @@ def _parse_baltic_payload(
                 f"t_{st.station_id}": pd.to_numeric(hourly["temperature_2m"], errors="coerce"),
                 f"ws10_{st.station_id}": pd.to_numeric(hourly["wind_speed_10m"], errors="coerce"),
                 f"ws100_{st.station_id}": pd.to_numeric(hourly["wind_speed_100m"], errors="coerce"),
-                f"_irr_{st.station_id}": pd.to_numeric(
-                    hourly["global_tilted_irradiance"], errors="coerce"
-                ).clip(lower=0.0),
-                f"_precip_{st.station_id}": pd.to_numeric(
-                    hourly["precipitation"], errors="coerce"
-                ).clip(lower=0.0),
-                f"_snow_{st.station_id}": pd.to_numeric(hourly["snow_depth"], errors="coerce").clip(
-                    lower=0.0
+                f"_irr_{st.station_id}": np.clip(
+                    pd.to_numeric(hourly["global_tilted_irradiance"], errors="coerce"),
+                    0.0,
+                    None,
+                ),
+                f"_precip_{st.station_id}": np.clip(
+                    pd.to_numeric(hourly["precipitation"], errors="coerce"),
+                    0.0,
+                    None,
+                ),
+                f"_snow_{st.station_id}": np.clip(
+                    pd.to_numeric(hourly["snow_depth"], errors="coerce"),
+                    0.0,
+                    None,
                 ),
             }
         )
@@ -143,7 +149,7 @@ def fetch_baltic_weather(
     sess = session or build_session()
     start_d = pd.Timestamp(start_date).date()
     end_d = pd.Timestamp(end_date).date()
-    today_utc = pd.Timestamp.utcnow().date()
+    today_utc = pd.Timestamp.now("UTC").date()
     archive_cap = today_utc - timedelta(days=3)
 
     lat_str = ",".join(str(s.latitude) for s in BALTIC_WEATHER_STATIONS)
@@ -248,7 +254,7 @@ def fetch_regional_wind_and_temp(
     sess = session or build_session()
     start_d = pd.Timestamp(start_date).date()
     end_d = pd.Timestamp(end_date).date()
-    today_utc = pd.Timestamp.utcnow().date()
+    today_utc = pd.Timestamp.now("UTC").date()
     archive_cap = today_utc - timedelta(days=3)
 
     lat_str = ",".join(str(h.latitude) for h in REGIONAL_WIND_HUBS)

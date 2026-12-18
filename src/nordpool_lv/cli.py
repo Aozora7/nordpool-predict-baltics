@@ -106,7 +106,7 @@ def run(
     load_dotenv()
     logger = setup_logging()
     zone_list = _parse_zones(zones)
-    now_utc = ensure_utc_timestamp(pd.Timestamp.utcnow())
+    now_utc = ensure_utc_timestamp(pd.Timestamp.now("UTC"))
     generated_at = now_utc.strftime("%Y-%m-%dT%H:%M:%SZ")
 
     if db.exists():

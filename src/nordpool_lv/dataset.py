@@ -137,7 +137,7 @@ def backfill_dataset(
     zones: tuple[str, ...] = ZONES,
 ) -> pd.DataFrame:
     """Fetch full historical + forecast dataset from start_date and optionally save to Parquet."""
-    now_utc = ensure_utc_timestamp(pd.Timestamp.utcnow())
+    now_utc = ensure_utc_timestamp(pd.Timestamp.now("UTC"))
     start_utc = ensure_utc_timestamp(f"{start_date}T00:00:00Z")
     end_utc = _forecast_horizon_end_utc(now_utc, forecast_days=forecast_days)
 
@@ -158,7 +158,7 @@ def update_dataset(
     zones: tuple[str, ...] = ZONES,
 ) -> pd.DataFrame:
     """Incrementally refresh recent history and future forecast window into df_existing."""
-    now_utc = ensure_utc_timestamp(pd.Timestamp.utcnow())
+    now_utc = ensure_utc_timestamp(pd.Timestamp.now("UTC"))
     end_utc = _forecast_horizon_end_utc(now_utc, forecast_days=forecast_days)
     default_start = (now_utc - pd.Timedelta(days=lookback_days)).floor("h")
 

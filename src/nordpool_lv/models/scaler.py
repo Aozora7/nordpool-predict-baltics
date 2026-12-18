@@ -23,7 +23,7 @@ def apply_spike_risk_scaler(
     out = df_window.copy()
     tz = ZoneInfo(ZONE_TIMEZONES[zone])
 
-    now_ts = now_utc if now_utc is not None else pd.Timestamp.utcnow()
+    now_ts = now_utc if now_utc is not None else pd.Timestamp.now("UTC")
     if now_ts.tzinfo is None:
         now_ts = now_ts.tz_localize("UTC")
     else:
