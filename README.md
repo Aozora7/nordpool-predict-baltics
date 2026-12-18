@@ -104,6 +104,9 @@ uv run nordpool-predict-baltics run --db data/history.parquet --output output --
 # Inspect cached Parquet dataset coverage
 uv run nordpool-predict-baltics inspect --db data/history.parquet
 
+# Run a point-in-time backtest against Elering actual prices and render an HTML chart
+uv run nordpool-predict-baltics backtest --cutoff 2026-12-04 --days 14 --zones lv,ee,lt
+
 # Run linter and unit tests
 uv run ruff check .
 uv run pytest -v

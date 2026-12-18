@@ -10,6 +10,8 @@ from dotenv import load_dotenv
 from rich.console import Console
 from rich.table import Table
 
+from nordpool_predict_baltics.backtest import run_backtest, write_backtest_json
+from nordpool_predict_baltics.backtest_viz import render_backtest_html
 from nordpool_predict_baltics.config import DEFAULT_HISTORY_START_DATE, ZONE_TIMEZONES, ZONES
 from nordpool_predict_baltics.dataset import (
     backfill_dataset,
@@ -214,6 +216,111 @@ def run(
         ]
         daily_table.add_row(dt_str, *row_vals)
     console.print(daily_table)
+
+
+@app.command()
+def backtest(
+    db: Path = typer.Option(Path("data/history.parquet"), help="Path to Parquet dataset"),
+    cutoff: str | None = typer.Option(
+        None, help="Training cutoff YYYY-MM-DD (UTC 00:00); defaults to 7 days ago"
+    ),
+    days: int = typer.Option(7, help="Number of days after cutoff to predict and evaluate"),
+    zones: str = typer.Option("lv,ee,lt", help="Comma-separated bidding zones (lv,ee,lt)"),
+    output: Path = typer.Option(
+        Path("output/backtest"), help="Output directory for HTML & JSON reports"
+    ),
+    fetch_elering: bool = typer.Option(
+        True,
+        "--fetch-elering/--no-fetch-elering",
+        help="Fetch fresh actual spot prices from Elering NPS API",
+    ),
+) -> None:
+    """Run a point-in-time backtest against actual spot prices and render an HTML report."""
+    load_dotenv()
+    setup_logging()
+    if not db.exists():
+        console.print(f"[red]Dataset not found:[/red] {db}")
+        raise typer.Exit(code=1)
+
+    zone_list = _parse_zones(zones)
+    now_utc = ensure_utc_timestamp(pd.Timestamp.now("UTC"))
+    cutoff_utc = (
+        ensure_utc_timestamp(f"{cutoff}T00:00:00Z")
+        if cutoff
+        else now_utc.normalize() - pd.Timedelta(days=7)
+    )
+
+    df_raw = load_dataset(db)
+    report = run_backtest(
+        df_raw,
+        cutoff_utc,
+        horizon_days=days,
+        zones=tuple(zone_list),
+        fetch_elering=fetch_elering,
+    )
+
+    json_path = write_backtest_json(report, output / "backtest_report.json")
+    html_path = render_backtest_html(report, output / "backtest_report.html")
+
+    def _fmt(val: float | None, digits: int = 2) -> str:
+        return f"{val:.{digits}f}" if val is not None else "N/A"
+
+    metrics_table = Table(
+        title=(
+            f"Backtest Summary ({report['cutoff_utc'][:10]} .. {report['eval_end_utc'][:10]}, "
+            f"actuals: {report['actuals_source']})"
+        )
+    )
+    metrics_table.add_column("Zone", style="cyan")
+    metrics_table.add_column("Eval Hrs", justify="right")
+    metrics_table.add_column("Hourly MAE", justify="right")
+    metrics_table.add_column("Hourly RMSE", justify="right")
+    metrics_table.add_column("Daily Avg MAE", justify="right")
+    metrics_table.add_column("Bias", justify="right")
+    metrics_table.add_column("Hourly R²", justify="right")
+    metrics_table.add_column("Unscaled MAE", justify="right")
+
+    for zone in zone_list:
+        m = report["zones"][zone]["metrics"]
+        bias_str = f"{m['bias_ckwh']:+.2f}" if m["bias_ckwh"] is not None else "N/A"
+        metrics_table.add_row(
+            zone.upper(),
+            str(m["evaluated_hours"]),
+            _fmt(m["mae_ckwh"]),
+            _fmt(m["rmse_ckwh"]),
+            _fmt(m["daily_avg_mae_ckwh"]),
+            bias_str,
+            _fmt(m["r2"], 3),
+            _fmt(m["unscaled_mae_ckwh"]),
+        )
+    console.print(metrics_table)
+
+    primary = zone_list[0]
+    daily_table = Table(
+        title=f"{primary.upper()} Daily Predicted vs. Actual (c/kWh ex-VAT)"
+    )
+    daily_table.add_column("Local Date", style="cyan")
+    daily_table.add_column("Actual Avg", justify="right")
+    daily_table.add_column("Pred Avg", justify="right")
+    daily_table.add_column("Diff", justify="right")
+    daily_table.add_column("Hourly MAE", justify="right")
+    daily_table.add_column("Spike Hrs", justify="right")
+
+    for row in report["zones"][primary]["daily"]:
+        diff_str = (
+            f"{row['error_avg_ckwh']:+.2f}" if row["error_avg_ckwh"] is not None else "N/A"
+        )
+        daily_table.add_row(
+            row["date"],
+            _fmt(row["actual_avg_ckwh"]),
+            _fmt(row["predicted_avg_ckwh"]),
+            diff_str,
+            _fmt(row["hourly_mae_ckwh"]),
+            str(row["spike_hours"]),
+        )
+    console.print(daily_table)
+    console.print(f"[green]HTML report:[/green] {html_path}")
+    console.print(f"[green]JSON report:[/green] {json_path}")
 
 
 if __name__ == "__main__":
