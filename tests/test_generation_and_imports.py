@@ -4,8 +4,8 @@ import pandas as pd
 import pytest
 import requests
 
-from nordpool_lv.http_client import get_json
-from nordpool_lv.sources import generation, imports
+from nordpool_predict_baltics.http_client import get_json
+from nordpool_predict_baltics.sources import generation, imports
 
 
 def test_energy_charts_generation_handles_missing_types_and_resamples(monkeypatch):

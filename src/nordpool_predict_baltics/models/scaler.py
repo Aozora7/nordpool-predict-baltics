@@ -5,7 +5,7 @@ from zoneinfo import ZoneInfo
 import numpy as np
 import pandas as pd
 
-from nordpool_lv.config import ZONE_TIMEZONES
+from nordpool_predict_baltics.config import ZONE_TIMEZONES
 
 DAILY_PRICE_RANK_THRESHOLD = 0.75
 MIN_WIND_MULTIPLIER = 1.0

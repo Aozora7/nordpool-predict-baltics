@@ -9,7 +9,7 @@ from zoneinfo import ZoneInfo
 
 import pandas as pd
 
-from nordpool_lv.config import ZONE_TIMEZONES
+from nordpool_predict_baltics.config import ZONE_TIMEZONES
 
 
 def _clean_float(value: Any, *, digits: int | None = 4) -> float | None:

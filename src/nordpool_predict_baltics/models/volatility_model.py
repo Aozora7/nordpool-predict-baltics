@@ -8,7 +8,7 @@ import pandas as pd
 from sklearn.preprocessing import StandardScaler
 from xgboost import XGBClassifier
 
-from nordpool_lv.config import ZONE_TIMEZONES
+from nordpool_predict_baltics.config import ZONE_TIMEZONES
 
 logger = logging.getLogger(__name__)
 

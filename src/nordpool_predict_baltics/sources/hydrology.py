@@ -6,9 +6,9 @@ from datetime import date, timedelta
 import pandas as pd
 import requests
 
-from nordpool_lv.config import RIVER_STATIONS
-from nordpool_lv.http_client import build_session, get_json
-from nordpool_lv.sources import to_utc_hourly_ns
+from nordpool_predict_baltics.config import RIVER_STATIONS
+from nordpool_predict_baltics.http_client import build_session, get_json
+from nordpool_predict_baltics.sources import to_utc_hourly_ns
 
 logger = logging.getLogger(__name__)
 

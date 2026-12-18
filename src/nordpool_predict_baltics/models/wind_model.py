@@ -8,7 +8,7 @@ from sklearn.metrics import mean_absolute_error, r2_score
 from sklearn.model_selection import train_test_split
 from xgboost import XGBRegressor
 
-from nordpool_lv.features import wind_feature_cols
+from nordpool_predict_baltics.features import wind_feature_cols
 
 logger = logging.getLogger(__name__)
 

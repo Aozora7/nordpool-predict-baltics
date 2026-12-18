@@ -8,9 +8,9 @@ import numpy as np
 import pandas as pd
 import requests
 
-from nordpool_lv.config import BALTIC_WEATHER_STATIONS, REGIONAL_WIND_HUBS, ZONES
-from nordpool_lv.http_client import build_session, get_json
-from nordpool_lv.sources import to_utc_hourly_ns
+from nordpool_predict_baltics.config import BALTIC_WEATHER_STATIONS, REGIONAL_WIND_HUBS, ZONES
+from nordpool_predict_baltics.http_client import build_session, get_json
+from nordpool_predict_baltics.sources import to_utc_hourly_ns
 
 logger = logging.getLogger(__name__)
 

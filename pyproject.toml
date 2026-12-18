@@ -3,7 +3,7 @@ requires = ["hatchling"]
 build-backend = "hatchling.build"
 
 [project]
-name = "nordpool-lv"
+name = "nordpool-predict-baltics"
 version = "0.1.0"
 description = "Hourly Nord Pool day-ahead spot price prediction for Latvia, Estonia, and Lithuania using XGBoost and free open data."
 readme = "README.md"
@@ -32,10 +32,10 @@ dev = [
 ]
 
 [project.scripts]
-nordpool-lv = "nordpool_lv.cli:app"
+nordpool-predict-baltics = "nordpool_predict_baltics.cli:app"
 
 [tool.hatch.build.targets.wheel]
-packages = ["src/nordpool_lv"]
+packages = ["src/nordpool_predict_baltics"]
 
 [tool.ruff]
 line-length = 100

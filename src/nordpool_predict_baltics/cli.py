@@ -1,4 +1,4 @@
-"""Command-line interface for nordpool-lv."""
+"""Command-line interface for nordpool-predict-baltics."""
 
 from datetime import datetime
 from pathlib import Path
@@ -10,20 +10,25 @@ from dotenv import load_dotenv
 from rich.console import Console
 from rich.table import Table
 
-from nordpool_lv.config import DEFAULT_HISTORY_START_DATE, ZONE_TIMEZONES, ZONES
-from nordpool_lv.dataset import backfill_dataset, load_dataset, save_dataset, update_dataset
-from nordpool_lv.exporter import export_index, export_zone_predictions
-from nordpool_lv.features import add_derived_features
-from nordpool_lv.logging_utils import setup_logging
-from nordpool_lv.models.hydro_model import predict_missing_lv_hydro
-from nordpool_lv.models.price_model import train_and_predict_zone_prices
-from nordpool_lv.models.scaler import apply_spike_risk_scaler
-from nordpool_lv.models.volatility_model import predict_daily_volatility
-from nordpool_lv.models.wind_model import predict_missing_baltic_wind
-from nordpool_lv.sources import ensure_utc_timestamp
+from nordpool_predict_baltics.config import DEFAULT_HISTORY_START_DATE, ZONE_TIMEZONES, ZONES
+from nordpool_predict_baltics.dataset import (
+    backfill_dataset,
+    load_dataset,
+    save_dataset,
+    update_dataset,
+)
+from nordpool_predict_baltics.exporter import export_index, export_zone_predictions
+from nordpool_predict_baltics.features import add_derived_features
+from nordpool_predict_baltics.logging_utils import setup_logging
+from nordpool_predict_baltics.models.hydro_model import predict_missing_lv_hydro
+from nordpool_predict_baltics.models.price_model import train_and_predict_zone_prices
+from nordpool_predict_baltics.models.scaler import apply_spike_risk_scaler
+from nordpool_predict_baltics.models.volatility_model import predict_daily_volatility
+from nordpool_predict_baltics.models.wind_model import predict_missing_baltic_wind
+from nordpool_predict_baltics.sources import ensure_utc_timestamp
 
 app = typer.Typer(
-    name="nordpool-lv",
+    name="nordpool-predict-baltics",
     help="Baltic Nord Pool hourly spot price predictor (LV, EE, LT).",
     add_completion=False,
 )

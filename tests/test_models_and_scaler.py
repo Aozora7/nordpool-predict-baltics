@@ -3,13 +3,13 @@
 import numpy as np
 import pandas as pd
 
-from nordpool_lv.config import BALTIC_WEATHER_STATIONS, REGIONAL_WIND_HUBS
-from nordpool_lv.features import add_derived_features
-from nordpool_lv.models.hydro_model import predict_missing_lv_hydro
-from nordpool_lv.models.price_model import train_and_predict_zone_prices
-from nordpool_lv.models.scaler import apply_spike_risk_scaler
-from nordpool_lv.models.volatility_model import predict_daily_volatility
-from nordpool_lv.models.wind_model import predict_missing_baltic_wind
+from nordpool_predict_baltics.config import BALTIC_WEATHER_STATIONS, REGIONAL_WIND_HUBS
+from nordpool_predict_baltics.features import add_derived_features
+from nordpool_predict_baltics.models.hydro_model import predict_missing_lv_hydro
+from nordpool_predict_baltics.models.price_model import train_and_predict_zone_prices
+from nordpool_predict_baltics.models.scaler import apply_spike_risk_scaler
+from nordpool_predict_baltics.models.volatility_model import predict_daily_volatility
+from nordpool_predict_baltics.models.wind_model import predict_missing_baltic_wind
 
 
 def _build_synthetic_dataset(days: int = 60) -> tuple[pd.DataFrame, pd.Timestamp]:

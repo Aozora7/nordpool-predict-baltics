@@ -3,7 +3,7 @@
 import numpy as np
 import pandas as pd
 
-from nordpool_lv.config import BALTIC_WEATHER_STATIONS, REGIONAL_WIND_HUBS, ZONES
+from nordpool_predict_baltics.config import BALTIC_WEATHER_STATIONS, REGIONAL_WIND_HUBS, ZONES
 
 
 def add_derived_features(df: pd.DataFrame) -> pd.DataFrame:

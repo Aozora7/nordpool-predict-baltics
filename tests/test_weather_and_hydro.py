@@ -2,8 +2,8 @@
 
 import pandas as pd
 
-from nordpool_lv.config import BALTIC_WEATHER_STATIONS, RIVER_STATIONS
-from nordpool_lv.sources import hydrology, weather
+from nordpool_predict_baltics.config import BALTIC_WEATHER_STATIONS, RIVER_STATIONS
+from nordpool_predict_baltics.sources import hydrology, weather
 
 
 def test_baltic_weather_batch_parsing_and_aggregates(monkeypatch):

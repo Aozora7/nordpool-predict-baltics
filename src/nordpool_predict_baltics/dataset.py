@@ -5,16 +5,19 @@ from pathlib import Path
 
 import pandas as pd
 
-from nordpool_lv.config import DEFAULT_HISTORY_START_DATE, ZONES
-from nordpool_lv.http_client import build_session
-from nordpool_lv.sources import ensure_utc_timestamp, to_utc_hourly_ns
-from nordpool_lv.sources.entsoe_outages import log_entsoe_status
-from nordpool_lv.sources.generation import fetch_generation
-from nordpool_lv.sources.holidays_src import add_holidays
-from nordpool_lv.sources.hydrology import fetch_river_discharge
-from nordpool_lv.sources.imports import fetch_jao_import_capacity
-from nordpool_lv.sources.prices import fetch_spot_prices
-from nordpool_lv.sources.weather import fetch_baltic_weather, fetch_regional_wind_and_temp
+from nordpool_predict_baltics.config import DEFAULT_HISTORY_START_DATE, ZONES
+from nordpool_predict_baltics.http_client import build_session
+from nordpool_predict_baltics.sources import ensure_utc_timestamp, to_utc_hourly_ns
+from nordpool_predict_baltics.sources.entsoe_outages import log_entsoe_status
+from nordpool_predict_baltics.sources.generation import fetch_generation
+from nordpool_predict_baltics.sources.holidays_src import add_holidays
+from nordpool_predict_baltics.sources.hydrology import fetch_river_discharge
+from nordpool_predict_baltics.sources.imports import fetch_jao_import_capacity
+from nordpool_predict_baltics.sources.prices import fetch_spot_prices
+from nordpool_predict_baltics.sources.weather import (
+    fetch_baltic_weather,
+    fetch_regional_wind_and_temp,
+)
 
 logger = logging.getLogger(__name__)
 

@@ -16,4 +16,4 @@ def setup_logging(level: int = logging.INFO) -> logging.Logger:
         handlers=[RichHandler(console=console, rich_tracebacks=True, show_path=False)],
         force=True,
     )
-    return logging.getLogger("nordpool_lv")
+    return logging.getLogger("nordpool_predict_baltics")

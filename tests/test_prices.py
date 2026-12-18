@@ -2,7 +2,7 @@
 
 import pandas as pd
 
-from nordpool_lv.sources import prices
+from nordpool_predict_baltics.sources import prices
 
 
 def test_elering_15min_resampling_and_ckwh_conversion(monkeypatch):

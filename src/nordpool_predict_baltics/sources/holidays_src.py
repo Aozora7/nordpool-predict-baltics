@@ -5,7 +5,7 @@ from zoneinfo import ZoneInfo
 import holidays
 import pandas as pd
 
-from nordpool_lv.config import ZONE_TIMEZONES, ZONES
+from nordpool_predict_baltics.config import ZONE_TIMEZONES, ZONES
 
 
 def add_holidays(df: pd.DataFrame, *, zones: tuple[str, ...] = ZONES) -> pd.DataFrame:

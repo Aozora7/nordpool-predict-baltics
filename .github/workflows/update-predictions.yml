@@ -49,7 +49,7 @@ jobs:
       - name: Run Baltic price prediction pipeline
         env:
           ENTSO_E_API_KEY: ${{ secrets.ENTSO_E_API_KEY }}
-        run: uv run nordpool-lv run --db data/history.parquet --output output --zones lv,ee,lt
+        run: uv run nordpool-predict-baltics run --db data/history.parquet --output output --zones lv,ee,lt
 
       - name: Upload updated Parquet history to dataset-latest release
         env:

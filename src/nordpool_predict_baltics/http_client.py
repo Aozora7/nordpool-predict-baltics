@@ -11,7 +11,7 @@ logger = logging.getLogger(__name__)
 RETRYABLE_STATUS_CODES = {408, 429, 500, 502, 503, 504}
 
 
-def build_session(user_agent: str = "nordpool-lv/0.1.0") -> requests.Session:
+def build_session(user_agent: str = "nordpool-predict-baltics/0.1.0") -> requests.Session:
     """Create a configured requests Session."""
     session = requests.Session()
     session.headers.update({"User-Agent": user_agent, "Accept": "application/json"})

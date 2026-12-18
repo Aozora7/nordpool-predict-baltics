@@ -1,4 +1,4 @@
-# nordpool-lv
+# nordpool-predict-baltics
 
 **7-day hourly Nord Pool day-ahead spot price predictions for Latvia (`LV`), Estonia (`EE`), and Lithuania (`LT`) in `c/kWh` (ex-VAT), published automatically as JSON via GitHub Actions.**
 
@@ -8,7 +8,7 @@
 
 ## Methodology & Baltic Adaptations
 
-Like `nordpool-predict-fi`, `nordpool-lv` trains fresh XGBoost models on historical hourly data (2023–present) and predicts 7 days ahead from weather and grid drivers using a three-stage pipeline:
+Like `nordpool-predict-fi`, `nordpool-predict-baltics` trains fresh XGBoost models on historical hourly data (2023–present) and predicts 7 days ahead from weather and grid drivers using a three-stage pipeline:
 
 1. **Stage 1 — Generation Sub-Models (`XGBRegressor`):**
    - **Baltic Wind (`baltic_wind_mw`):** Predicts combined `LV + EE + LT` onshore wind generation from 10m/100m wind speeds and temperatures across 9 Baltic weather stations.
@@ -99,10 +99,10 @@ Requires Python 3.12+ and [`uv`](https://docs.astral.sh/uv/).
 uv sync
 
 # Run full pipeline (auto-backfills from 2023-01-01 if data/history.parquet is missing)
-uv run nordpool-lv run --db data/history.parquet --output output --zones lv,ee,lt
+uv run nordpool-predict-baltics run --db data/history.parquet --output output --zones lv,ee,lt
 
 # Inspect cached Parquet dataset coverage
-uv run nordpool-lv inspect --db data/history.parquet
+uv run nordpool-predict-baltics inspect --db data/history.parquet
 
 # Run linter and unit tests
 uv run ruff check .

@@ -5,7 +5,7 @@ import json
 import numpy as np
 import pandas as pd
 
-from nordpool_lv.exporter import export_index, export_zone_predictions
+from nordpool_predict_baltics.exporter import export_index, export_zone_predictions
 
 
 def test_exporter_writes_strict_json_files(tmp_path):
