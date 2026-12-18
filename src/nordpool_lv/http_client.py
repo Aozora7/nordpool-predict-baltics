@@ -8,7 +8,7 @@ import requests
 
 logger = logging.getLogger(__name__)
 
-RETRYABLE_STATUS_CODES = {429, 500, 502, 503, 504}
+RETRYABLE_STATUS_CODES = {408, 429, 500, 502, 503, 504}
 
 
 def build_session(user_agent: str = "nordpool-lv/0.1.0") -> requests.Session:
@@ -51,23 +51,38 @@ def get_json(
                 if attempt < max_retries:
                     time.sleep(wait_s)
                     continue
+            if (
+                400 <= response.status_code < 500
+                and response.status_code not in RETRYABLE_STATUS_CODES
+            ):
+                response.raise_for_status()
             response.raise_for_status()
             return response.json()
+        except requests.HTTPError as exc:
+            resp = exc.response
+            if (
+                resp is not None
+                and 400 <= resp.status_code < 500
+                and resp.status_code not in RETRYABLE_STATUS_CODES
+            ):
+                raise
+            last_exc = exc
         except (requests.RequestException, ValueError) as exc:
             last_exc = exc
-            if attempt < max_retries:
-                wait_s = backoff_base * (2**attempt)
-                logger.warning(
-                    "Request failed for %s (%s) (attempt %d/%d); retrying in %.1fs",
-                    url,
-                    exc,
-                    attempt + 1,
-                    max_retries + 1,
-                    wait_s,
-                )
-                time.sleep(wait_s)
-            else:
-                break
+
+        if attempt < max_retries:
+            wait_s = backoff_base * (2**attempt)
+            logger.warning(
+                "Request failed for %s (%s) (attempt %d/%d); retrying in %.1fs",
+                url,
+                last_exc,
+                attempt + 1,
+                max_retries + 1,
+                wait_s,
+            )
+            time.sleep(wait_s)
+        else:
+            break
     raise RuntimeError(
         f"GET {url} failed after {max_retries + 1} attempts: {last_exc}"
     ) from last_exc

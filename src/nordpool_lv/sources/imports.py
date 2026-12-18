@@ -68,11 +68,13 @@ def fetch_jao_import_capacity(
 
     frames: list[pd.DataFrame] = []
     cur = effective_start
+    end_bound = end_ts + timedelta(hours=1)
     window_idx = 0
-    while cur <= end_ts:
-        win_end = min(cur + timedelta(days=7), end_ts + timedelta(hours=1))
+    while cur < end_bound:
+        # JAO Nordic maxBorderFlow strictly enforces a 48-hour max window
+        win_end = min(cur + timedelta(hours=48), end_bound)
         if window_idx > 0:
-            time.sleep(0.25)
+            time.sleep(0.15)
         window_idx += 1
 
         try:
@@ -80,22 +82,7 @@ def fetch_jao_import_capacity(
             if df_w is not None and not df_w.empty:
                 frames.append(df_w)
         except Exception as exc:
-            logger.warning(
-                "JAO 7d window %s..%s failed (%s); retrying 48h sub-windows", cur, win_end, exc
-            )
-            sub_cur = cur
-            while sub_cur < win_end:
-                sub_end = min(sub_cur + timedelta(hours=48), win_end)
-                try:
-                    time.sleep(0.3)
-                    df_sub = _fetch_window(sess, sub_cur, sub_end)
-                    if df_sub is not None and not df_sub.empty:
-                        frames.append(df_sub)
-                except Exception as sub_exc:
-                    logger.warning(
-                        "JAO 48h sub-window %s..%s failed: %s", sub_cur, sub_end, sub_exc
-                    )
-                sub_cur = sub_end
+            logger.warning("JAO 48h window %s..%s failed: %s", cur, win_end, exc)
 
         cur = win_end
 

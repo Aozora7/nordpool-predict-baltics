@@ -1,7 +1,10 @@
 """Tests for Energy-Charts generation and JAO border flow fetchers."""
 
 import pandas as pd
+import pytest
+import requests
 
+from nordpool_lv.http_client import get_json
 from nordpool_lv.sources import generation, imports
 
 
@@ -82,3 +85,43 @@ def test_jao_pre_launch_clamping_and_zero_glitch_ffill(monkeypatch):
     assert df_active.loc[0, "baltic_import_capacity_mw"] == 1700.0
     # Zero total capacity at hour 01:00 is replaced with previous non-zero 1700.0
     assert df_active.loc[1, "baltic_import_capacity_mw"] == 1700.0
+
+
+def test_jao_uses_48h_windows(monkeypatch):
+    windows = []
+
+    def fake_get_json(session, url, *, params=None, **kwargs):
+        windows.append((params["FromUtc"], params["ToUtc"]))
+        return {"data": []}
+
+    monkeypatch.setattr(imports, "get_json", fake_get_json)
+
+    imports.fetch_jao_import_capacity(
+        pd.Timestamp("2024-10-29T00:00:00Z"),
+        pd.Timestamp("2024-11-02T23:00:00Z"),
+    )
+    assert len(windows) == 3
+    assert windows[0] == ("2024-10-29T00:00:00.000Z", "2024-10-31T00:00:00.000Z")
+    assert windows[1] == ("2024-10-31T00:00:00.000Z", "2024-11-02T00:00:00.000Z")
+    assert windows[2] == ("2024-11-02T00:00:00.000Z", "2024-11-03T00:00:00.000Z")
+
+
+def test_http_client_does_not_retry_400():
+    calls = 0
+
+    class FakeResp:
+        status_code = 400
+        headers = {}
+
+        def raise_for_status(self):
+            raise requests.HTTPError("400 Client Error", response=self)
+
+    class FakeSession:
+        def get(self, url, params=None, timeout=30.0):
+            nonlocal calls
+            calls += 1
+            return FakeResp()
+
+    with pytest.raises(requests.HTTPError):
+        get_json(FakeSession(), "https://example.com/api", max_retries=4)
+    assert calls == 1

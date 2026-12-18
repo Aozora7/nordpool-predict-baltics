@@ -62,54 +62,68 @@ def fetch_generation(
 
     country_frames: dict[str, list[pd.DataFrame]] = {c: [] for c in country_targets}
 
+    def _fetch_chunk(country: str, c_start: date, c_end: date, targets: list[tuple[str, str]]):
+        payload = get_json(
+            sess,
+            ENERGY_CHARTS_POWER_URL,
+            params={
+                "country": country,
+                "start": c_start.strftime("%Y-%m-%d"),
+                "end": c_end.strftime("%Y-%m-%d"),
+            },
+            timeout=45.0,
+        )
+        unix_seconds = payload.get("unix_seconds") or []
+        if not unix_seconds:
+            return None
+        chunk_dict: dict[str, object] = {
+            "timestamp": to_utc_hourly_ns(pd.to_datetime(unix_seconds, unit="s", utc=True))
+        }
+        for api_name, col_name in targets:
+            series = _extract_series(payload, api_name)
+            chunk_dict[col_name] = series.to_numpy() if series is not None else np.nan
+        df_c = pd.DataFrame(chunk_dict)
+        value_cols = [col_name for _, col_name in targets]
+        return df_c.groupby("timestamp", as_index=False)[value_cols].mean()
+
     cur = start_d
-    chunk_idx = 0
+    req_idx = 0
     while cur <= end_d:
-        c_end = min(cur + timedelta(days=89), end_d)
+        c_end = min(cur + timedelta(days=364), end_d)
         for country, targets in country_targets.items():
-            if chunk_idx > 0:
-                time.sleep(0.15)
+            if req_idx > 0:
+                time.sleep(0.5)
+            req_idx += 1
             try:
-                payload = get_json(
-                    sess,
-                    ENERGY_CHARTS_POWER_URL,
-                    params={
-                        "country": country,
-                        "start": cur.strftime("%Y-%m-%d"),
-                        "end": c_end.strftime("%Y-%m-%d"),
-                    },
-                    timeout=30.0,
-                )
+                df_c = _fetch_chunk(country, cur, c_end, targets)
+                if df_c is not None and not df_c.empty:
+                    country_frames[country].append(df_c)
             except Exception as exc:
                 logger.warning(
-                    "Energy-Charts public_power failed for %s (%s..%s): %s",
+                    "Energy-Charts 365d chunk failed for %s (%s..%s): %s; retrying 90d sub-chunks",
                     country,
                     cur,
                     c_end,
                     exc,
                 )
-                continue
+                sub_cur = cur
+                while sub_cur <= c_end:
+                    sub_end = min(sub_cur + timedelta(days=89), c_end)
+                    time.sleep(0.5)
+                    try:
+                        df_sub = _fetch_chunk(country, sub_cur, sub_end, targets)
+                        if df_sub is not None and not df_sub.empty:
+                            country_frames[country].append(df_sub)
+                    except Exception as sub_exc:
+                        logger.warning(
+                            "Energy-Charts 90d sub-chunk failed for %s (%s..%s): %s",
+                            country,
+                            sub_cur,
+                            sub_end,
+                            sub_exc,
+                        )
+                    sub_cur = sub_end + timedelta(days=1)
 
-            unix_seconds = payload.get("unix_seconds") or []
-            if not unix_seconds:
-                continue
-
-            chunk_dict: dict[str, object] = {
-                "timestamp": to_utc_hourly_ns(pd.to_datetime(unix_seconds, unit="s", utc=True))
-            }
-            for api_name, col_name in targets:
-                series = _extract_series(payload, api_name)
-                if series is not None:
-                    chunk_dict[col_name] = series.to_numpy()
-                else:
-                    chunk_dict[col_name] = np.nan
-
-            df_c = pd.DataFrame(chunk_dict)
-            value_cols = [col_name for _, col_name in targets]
-            df_c = df_c.groupby("timestamp", as_index=False)[value_cols].mean()
-            country_frames[country].append(df_c)
-
-        chunk_idx += 1
         cur = c_end + timedelta(days=1)
 
     merged: pd.DataFrame | None = None
