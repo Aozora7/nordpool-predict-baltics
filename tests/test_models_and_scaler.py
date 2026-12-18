@@ -117,7 +117,86 @@ def test_scaler_never_scales_past_or_negative_prices():
     # Negative future price must never be scaled
     assert bool(res.loc[23, "spike_risk"]) is False
 
-    # Hour 18 is future, top 25% of day, positive, low wind -> scaled by ~1.35
+    # Hour 18 is future, top 25% of day, positive, low wind -> scaled by ~1.20
     assert bool(res.loc[18, "spike_risk"]) is True
     assert res.loc[18, "predicted_scaled_ckwh"] > 25.0
+    assert res.loc[18, "predicted_scaled_ckwh"] <= 25.0 * 1.2001
     assert res.loc[18, "predicted_ckwh"] == res.loc[18, "predicted_scaled_ckwh"]
+
+
+def test_scaler_guards_partial_days_price_gate_and_trailing_wind():
+    now_utc = pd.Timestamp("2026-10-10T00:00:00Z")
+
+    # Old wind (>365d ago) was low (100 MW), recent 365d wind is higher (500..1500 MW)
+    old_ts = pd.date_range("2024-01-01T00:00:00Z", periods=200, freq="h", tz="UTC")
+    recent_ts = pd.date_range("2026-06-01T00:00:00Z", periods=200, freq="h", tz="UTC")
+    df_history = pd.DataFrame(
+        {
+            "timestamp": old_ts.append(recent_ts),
+            "baltic_wind_mw": np.concatenate(
+                [np.full(200, 100.0), np.linspace(500.0, 1500.0, 200)]
+            ),
+            # p60 of price_lv is ~12.0
+            "price_lv": np.linspace(0.0, 20.0, 400),
+        }
+    )
+
+    # Start from now_utc=2026-10-10T00:00Z -> 2026-10-10 local has 21 hours (>=12h),
+    # followed by 2026-10-11 local with only 2 hours (<12h partial trailing day).
+    ts_win = pd.date_range("2026-10-10T00:00:00Z", periods=23, freq="h", tz="UTC")
+    # Recent q25 wind is ~750 MW, so 400 MW is low wind under trailing-365d (whereas it would NOT
+    # be <q25 if the 2024 100 MW block dominated).
+    # First 21h (2026-10-10 local): peak hour 18 has 10.0 (<p60=12.0) -> blocked by price gate.
+    preds_low = np.full(23, 5.0)
+    preds_low[18] = 10.0  # Top 25% of 2026-10-10, but below p60=12.0
+    preds_low[21] = 25.0  # 2026-10-11 00:00 EEST (partial 2h local day!)
+    preds_low[22] = 30.0  # 2026-10-11 01:00 EEST (partial 2h local day!)
+
+    df_win = pd.DataFrame(
+        {
+            "timestamp": ts_win,
+            "baltic_wind_mw": np.full(23, 400.0),
+            "predicted_unscaled_ckwh": preds_low,
+        }
+    )
+    res_low = apply_spike_risk_scaler(df_win, df_history, "lv", now_utc=now_utc)
+    # Neither below-p60 peak nor the 2-hour partial day may trigger spike_risk
+    assert int(res_low["spike_risk"].sum()) == 0
+
+    # Now raise hour 18 above p60 (=12.0) -> should scale hour 18 via trailing-365d wind,
+    # while still ignoring the 2-hour partial day (indices 21, 22).
+    df_win_high = df_win.copy()
+    df_win_high.loc[18, "predicted_unscaled_ckwh"] = 18.0
+    res_high = apply_spike_risk_scaler(df_win_high, df_history, "lv", now_utc=now_utc)
+    assert bool(res_high.loc[18, "spike_risk"]) is True
+    assert res_high.loc[18, "predicted_scaled_ckwh"] > 18.0
+    assert bool(res_high.loc[21, "spike_risk"]) is False
+    assert bool(res_high.loc[22, "spike_risk"]) is False
+
+
+def test_volatility_model_ignores_partial_days():
+    # Build 25 full local days with identical zero price variance (500 MW wind), plus 1 partial
+    # 2-hour day with extreme variance (50 MW wind). If partial days are ignored, y_train has
+    # only 1 unique variance class -> constant probability across all rows.
+    ts_full = pd.date_range("2026-01-01T00:00:00Z", periods=25 * 24, freq="h", tz="UTC")
+    ts_partial = pd.date_range("2026-01-26T22:00:00Z", periods=2, freq="h", tz="UTC")
+    # 22:00..23:00 UTC is 00:00..01:00 Europe/Riga on 2026-01-27 (only 2 hours!)
+    ts = ts_full.append(ts_partial)
+    prices = np.concatenate([np.full(len(ts_full), 10.0), np.array([0.0, 100.0])])
+    wind = np.concatenate([np.full(len(ts_full), 500.0), np.full(2, 50.0)])
+
+    df = pd.DataFrame(
+        {
+            "timestamp": ts,
+            "price_lv": prices,
+            "baltic_wind_mw": wind,
+            "hydro_lv_mw": 300.0,
+            "fi_nuclear_mw": 4100.0,
+            "baltic_import_capacity_mw": 1700.0,
+            "solar_mean": 50.0,
+            "temp_mean": 1.0,
+            "holiday_lv": 0,
+        }
+    )
+    probs = predict_daily_volatility(df, "lv")
+    assert probs.nunique() == 1

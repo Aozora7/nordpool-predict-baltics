@@ -9,7 +9,10 @@ from nordpool_predict_baltics.config import ZONE_TIMEZONES
 
 DAILY_PRICE_RANK_THRESHOLD = 0.75
 MIN_WIND_MULTIPLIER = 1.0
-MAX_WIND_MULTIPLIER = 1.35
+MAX_WIND_MULTIPLIER = 1.20
+MIN_LOCAL_DAY_HOURS = 12
+WIND_LOOKBACK_DAYS = 365
+PRICE_GATE_QUANTILE = 0.60
 
 
 def apply_spike_risk_scaler(
@@ -19,7 +22,7 @@ def apply_spike_risk_scaler(
     *,
     now_utc: pd.Timestamp | None = None,
 ) -> pd.DataFrame:
-    """Scale future top-25% daily price hours when forecasted Baltic wind is in low percentiles."""
+    """Scale future top-25% daily peak hours when wind is low and predicted price is elevated."""
     out = df_window.copy()
     tz = ZoneInfo(ZONE_TIMEZONES[zone])
 
@@ -30,11 +33,25 @@ def apply_spike_risk_scaler(
         now_ts = now_ts.tz_convert("UTC")
     future_cutoff = now_ts.ceil("h")
 
-    obs_wind = (
-        df_history["baltic_wind_mw"].dropna()
-        if "baltic_wind_mw" in df_history.columns
-        else pd.Series(dtype=float)
-    )
+    hist = df_history
+    ts_hist: pd.Series | None = None
+    if "timestamp" in df_history.columns:
+        ts_hist = pd.to_datetime(df_history["timestamp"], utc=True)
+        hist_mask = ts_hist < future_cutoff
+        hist = df_history.loc[hist_mask]
+        ts_hist = ts_hist.loc[hist_mask]
+
+    obs_wind = pd.Series(dtype=float)
+    if "baltic_wind_mw" in hist.columns:
+        if ts_hist is not None:
+            lookback_start = future_cutoff - pd.Timedelta(days=WIND_LOOKBACK_DAYS)
+            recent_wind = hist.loc[ts_hist >= lookback_start, "baltic_wind_mw"].dropna()
+            obs_wind = (
+                recent_wind if len(recent_wind) >= 24 else hist["baltic_wind_mw"].dropna()
+            )
+        else:
+            obs_wind = hist["baltic_wind_mw"].dropna()
+
     if len(obs_wind) >= 24:
         wind_min_mw = float(obs_wind.quantile(0.05))
         wind_max_mw = float(obs_wind.quantile(0.25))
@@ -47,14 +64,31 @@ def apply_spike_risk_scaler(
 
     unscaled = out["predicted_unscaled_ckwh"].astype(float)
     daily_rank = unscaled.groupby(local_dates).rank(pct=True, method="average")
+    day_counts = local_dates.groupby(local_dates).transform("count")
+
+    price_col = f"price_{zone}"
+    obs_price = hist[price_col].dropna() if price_col in hist.columns else pd.Series(dtype=float)
+    if len(obs_price) >= 24:
+        price_floor = max(0.0, float(obs_price.quantile(PRICE_GATE_QUANTILE)))
+        is_elevated_price = unscaled >= price_floor
+    else:
+        is_elevated_price = unscaled > 0.0
 
     is_future = ts_utc >= future_cutoff
     is_positive = unscaled > 0.0
+    is_full_enough_day = day_counts >= MIN_LOCAL_DAY_HOURS
     is_peak_hour = daily_rank >= DAILY_PRICE_RANK_THRESHOLD
     wind_vals = out["baltic_wind_mw"].astype(float)
     is_low_wind = wind_vals < wind_max_mw
 
-    spike_mask = is_future & is_positive & is_peak_hour & is_low_wind
+    spike_mask = (
+        is_future
+        & is_positive
+        & is_elevated_price
+        & is_full_enough_day
+        & is_peak_hour
+        & is_low_wind
+    )
 
     denom = max(wind_max_mw - wind_min_mw, 1e-6)
     raw_frac = (wind_max_mw - wind_vals) / denom

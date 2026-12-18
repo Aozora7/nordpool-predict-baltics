@@ -71,8 +71,18 @@ def predict_daily_volatility(df: pd.DataFrame, zone: str) -> pd.Series:
     work["_local_date"] = ts_local.dt.date
 
     daily_features = _build_daily_features(work, zone)
-    daily_var = work.groupby("_local_date")[price_col].var().reset_index(name="price_variance")
-    merged = pd.merge(daily_features, daily_var, on="_local_date", how="left")
+    daily_stats = (
+        work.groupby("_local_date")[price_col]
+        .agg(price_variance="var", price_count="count")
+        .reset_index()
+    )
+    daily_stats.loc[daily_stats["price_count"] < 12, "price_variance"] = np.nan
+    merged = pd.merge(
+        daily_features,
+        daily_stats[["_local_date", "price_variance"]],
+        on="_local_date",
+        how="left",
+    )
 
     train_daily = merged.dropna(subset=["price_variance"]).copy()
     feature_cols = [c for c in daily_features.columns if c != "_local_date"]

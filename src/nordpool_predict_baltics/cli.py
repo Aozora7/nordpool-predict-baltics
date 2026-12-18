@@ -20,7 +20,7 @@ from nordpool_predict_baltics.dataset import (
     update_dataset,
 )
 from nordpool_predict_baltics.exporter import export_index, export_zone_predictions
-from nordpool_predict_baltics.features import add_derived_features
+from nordpool_predict_baltics.features import add_derived_features, add_generation_derived_features
 from nordpool_predict_baltics.logging_utils import setup_logging
 from nordpool_predict_baltics.models.hydro_model import predict_missing_lv_hydro
 from nordpool_predict_baltics.models.price_model import train_and_predict_zone_prices
@@ -139,6 +139,7 @@ def run(
     df_feat = add_derived_features(df_raw)
     df_feat, wind_metrics = predict_missing_baltic_wind(df_feat)
     df_feat, hydro_metrics = predict_missing_lv_hydro(df_feat)
+    df_feat = add_generation_derived_features(df_feat)
 
     shared_metrics = {"wind": wind_metrics, "hydro": hydro_metrics}
     zone_metrics_map: dict[str, dict] = {}

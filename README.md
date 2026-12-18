@@ -15,9 +15,9 @@ Like `nordpool-predict-fi`, `nordpool-predict-baltics` trains fresh XGBoost mode
    - **Latvia Daugava Hydro (`hydro_lv_mw`):** Predicts Latvia run-of-river hydro generation (Pļaviņas / Ķegums / Rīga cascade) from **Daugava & Nemunas river discharge forecasts**, 5-day rolling precipitation, and snow depth.
 2. **Stage 2 — Daily Volatility Classifier (`XGBClassifier`):**
    - Labels high-variance days (top 20% daily price variance) and predicts `volatile_likelihood` per day from daily wind, hydro, nuclear, import capacity, solar, and holiday aggregates.
-3. **Stage 3 — Hourly Spot Price Regressor + Spike-Risk Scaler (`XGBRegressor`):**
-   - Trains one price regressor per bidding zone (`lv`, `ee`, `lt`) on local + regional weather, generation sub-models, Finland nuclear output, JAO interconnector capacities (`FI→EE` EstLink, `SE4→LT` NordBalt), river discharge, and local public holidays.
-   - Applies an adaptive low-wind peak **spike-risk scaler** (`1.0x–1.35x`) to future top-25% daily positive price hours when forecasted Baltic wind falls in the bottom 25th percentile.
+3. **Stage 3 — Hourly Spot Price Ensemble + Spike-Risk Scaler (`XGBRegressor`):**
+   - Trains a 50/50 **`PseudoHuber(slope=3.0)` + `SquaredError` XGBoost ensemble** per bidding zone (`lv`, `ee`, `lt`) on local Baltic time (EET/EEST), Heating Degree Days (HDD), 24h/72h weather & generation persistence, Dunkelflaute scarcity ratios, local + regional weather, generation sub-models, Finland nuclear output, JAO interconnector capacities (`FI→EE` EstLink, `SE4→LT` NordBalt), river discharge, and local public holidays.
+   - Applies an adaptive low-wind peak **spike-risk scaler** (`1.0x–1.20x`) to future top-25% daily peak hours when predicted price exceeds the historical 60th percentile, forecasted Baltic wind falls in the trailing 365-day bottom 25th percentile, and the local day has at least 12 forecast hours.
 
 ### Data Sources (Free, No API Key Required)
 

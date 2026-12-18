@@ -12,7 +12,7 @@ import pandas as pd
 from sklearn.metrics import mean_absolute_error, mean_squared_error, r2_score
 
 from nordpool_predict_baltics.config import ZONE_TIMEZONES, ZONES
-from nordpool_predict_baltics.features import add_derived_features
+from nordpool_predict_baltics.features import add_derived_features, add_generation_derived_features
 from nordpool_predict_baltics.models.hydro_model import predict_missing_lv_hydro
 from nordpool_predict_baltics.models.price_model import train_and_predict_zone_prices
 from nordpool_predict_baltics.models.scaler import apply_spike_risk_scaler
@@ -164,7 +164,14 @@ def _compute_zone_metrics(
         if np.std(y_pred) > 0:
             pearson_r = _clean_float(np.corrcoef(y_true, y_pred)[0, 1])
 
-    daily_diffs = [abs(d["error_avg_ckwh"]) for d in daily_rows if d["error_avg_ckwh"] is not None]
+    full_day_diffs = [
+        abs(d["error_avg_ckwh"])
+        for d in daily_rows
+        if d["hours"] >= 12 and d["error_avg_ckwh"] is not None
+    ]
+    daily_diffs = full_day_diffs or [
+        abs(d["error_avg_ckwh"]) for d in daily_rows if d["error_avg_ckwh"] is not None
+    ]
     daily_avg_mae = _clean_float(np.mean(daily_diffs)) if daily_diffs else None
 
     return {
@@ -218,6 +225,7 @@ def run_backtest(
     df_feat = add_derived_features(df_masked)
     df_feat, wind_metrics = predict_missing_baltic_wind(df_feat)
     df_feat, hydro_metrics = predict_missing_lv_hydro(df_feat)
+    df_feat = add_generation_derived_features(df_feat)
 
     zone_reports: dict[str, Any] = {}
     for zone in zones:
