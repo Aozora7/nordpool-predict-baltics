@@ -1,0 +1,49 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "nordpool-lv"
+version = "0.1.0"
+description = "Hourly Nord Pool day-ahead spot price prediction for Latvia, Estonia, and Lithuania using XGBoost and free open data."
+readme = "README.md"
+requires-python = ">=3.12,<3.14"
+license = { text = "MIT" }
+dependencies = [
+    "holidays>=0.58",
+    "numpy>=1.26",
+    "pandas>=2.2",
+    "pyarrow>=15.0",
+    "python-dotenv>=1.0",
+    "requests>=2.32",
+    "rich>=13.0",
+    "scikit-learn>=1.5",
+    "scipy>=1.13",
+    "statsmodels>=0.14",
+    "typer>=0.12",
+    "tzdata>=2024.1",
+    "xgboost>=2.1",
+]
+
+[dependency-groups]
+dev = [
+    "pytest>=8.3",
+    "ruff>=0.8",
+]
+
+[project.scripts]
+nordpool-lv = "nordpool_lv.cli:app"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/nordpool_lv"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "W"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["src"]
