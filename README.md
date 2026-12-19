@@ -34,13 +34,14 @@ Like `nordpool-predict-fi`, `nordpool-predict-baltics` trains fresh XGBoost mode
 
 ## Fetching Published JSON Predictions
 
-When the GitHub Actions workflow runs, it publishes the latest JSON files to an orphan **`predictions`** branch (single force-updated commit, zero repository bloat) while caching the historical Parquet dataset in a GitHub Release (`dataset-latest`).
+When the GitHub Actions workflow runs, it publishes the latest JSON files to an orphan **`predictions`** branch (single force-updated commit, zero repository bloat), caches both the historical Parquet dataset (`history.parquet`) and the live out-of-sample forecast archive (`prediction_archive.parquet`) in a GitHub Release (`dataset-latest`), and deploys the static dashboard to GitHub Pages (**`https://nordpool.aozora.one`**).
 
 Your application can fetch raw JSON directly over HTTPS:
 
 ```text
 https://raw.githubusercontent.com/<OWNER>/<REPO>/predictions/index.json
 https://raw.githubusercontent.com/<OWNER>/<REPO>/predictions/lv/forecast.json
+https://raw.githubusercontent.com/<OWNER>/<REPO>/predictions/lv/history.json
 https://raw.githubusercontent.com/<OWNER>/<REPO>/predictions/lv/prediction.json
 https://raw.githubusercontent.com/<OWNER>/<REPO>/predictions/lv/prediction_scaled.json
 https://raw.githubusercontent.com/<OWNER>/<REPO>/predictions/lv/averages.json
@@ -84,6 +85,7 @@ Replace `lv` with `ee` or `lt` for Estonia or Lithuania.
     ]
   }
   ```
+- **`<zone>/history.json`** — Multi-horizon (`1d`, `3d`, `7d` ahead) comparison of strictly out-of-sample archived forecasts issued *before* Nord Pool published actual spot prices against realized Elering prices (populates over the first 1–7 days after archiving starts).
 - **`<zone>/prediction.json`** — `[[timestamp_ms, predicted_ckwh], ...]` (yesterday local midnight through +7 days, `nordpool-predict-fi` compatible)
 - **`<zone>/prediction_scaled.json`** — `[[timestamp_ms, scaled_ckwh_or_null], ...]` (future hours only)
 - **`<zone>/averages.json`** — `[[local_day_start_utc_ms, avg_predicted_ckwh], ...]`
@@ -107,6 +109,10 @@ uv run nordpool-predict-baltics inspect --db data/history.parquet
 # Run a point-in-time backtest against Elering actual prices and render an HTML chart
 uv run nordpool-predict-baltics backtest --cutoff 2026-12-04 --days 14 --zones lv,ee,lt
 
+# Assemble the static GitHub Pages site locally and preview it
+uv run nordpool-predict-baltics build-site --site site --output output --dest _site
+python -m http.server -d _site 8000
+
 # Run linter and unit tests
 uv run ruff check .
 uv run pytest -v
@@ -122,9 +128,13 @@ uv run pytest -v
    git push -u origin main
    ```
 2. Ensure GitHub Actions has **Read and write permissions** (`Settings → Actions → General → Workflow permissions`).
-3. Open **Actions → Update Baltic Predictions → Run workflow** to bootstrap the `dataset-latest` Release and the `predictions` branch.
+3. Enable GitHub Pages with **GitHub Actions** as the source (`Settings → Pages → Build and deployment → Source: GitHub Actions`).
+   - Add a `CNAME` DNS record for `nordpool.aozora.one` pointing to `<OWNER>.github.io`. The repository ships `site/CNAME` and `site/.nojekyll` automatically.
+   - Once DNS resolves, set the custom domain to `nordpool.aozora.one` in **Settings → Pages** and enable **Enforce HTTPS**.
+4. Open **Actions → Update Baltic Predictions → Run workflow** to bootstrap the `dataset-latest` Release (`history.parquet` + `prediction_archive.parquet`), the `predictions` branch, and the first GitHub Pages deployment.
    - Scheduled updates then run automatically every 6 hours (`15 1,7,13,19 * * *` UTC).
-   - Optionally check **Force full historical backfill** in `workflow_dispatch` if you ever want to rebuild `history.parquet` from scratch.
+   - Pushing edits under `site/` to `main` triggers **Deploy GitHub Pages** automatically without retraining the model.
+   - Optionally check **Force full historical backfill** in `workflow_dispatch` if you ever want to rebuild `history.parquet` from scratch (the live `prediction_archive.parquet` is always preserved).
 
 ---
 
