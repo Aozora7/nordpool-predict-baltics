@@ -1,0 +1,42 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Baltic Nord Pool Spot Price Forecast</title>
+<link rel="stylesheet" href="./style.css" />
+<script src="./app.js" defer></script>
+</head>
+<body>
+<div class="container">
+  <header class="page-header">
+    <div class="title-block">
+      <h1>Baltic Nord Pool Spot Price Forecast</h1>
+      <div class="meta" id="meta-line">Loading latest forecast metadata&hellip;</div>
+    </div>
+    <nav class="pill-group" id="zone-switcher" aria-label="Bidding zone selector">
+      <button type="button" class="pill-btn" data-zone="lv">LV — Latvia</button>
+      <button type="button" class="pill-btn" data-zone="ee">EE — Estonia</button>
+      <button type="button" class="pill-btn" data-zone="lt">LT — Lithuania</button>
+    </nav>
+  </header>
+
+  <main id="app-root">
+    <section class="zone-card">
+      <div class="empty-state">Loading predictions&hellip;</div>
+    </section>
+  </main>
+
+  <footer class="page-footer">
+    <div class="footer-links" id="footer-links">
+      <a href="./index.json">index.json</a>
+    </div>
+    <div class="footer-note">
+      Prices shown in <strong>c/kWh (ex-VAT)</strong> at 1-hour resolution.
+      Methodology inspired by
+      <a href="https://github.com/vividfog/nordpool-predict-fi" target="_blank" rel="noopener noreferrer">vividfog/nordpool-predict-fi</a>.
+    </div>
+  </footer>
+</div>
+</body>
+</html>
