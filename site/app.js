@@ -477,8 +477,9 @@ function renderCurrentForecastCard(parent) {
     a[0].localeCompare(b[0])
   )) {
     const actualVals = rows.map((r) => r.actual_ckwh).filter(isFiniteNum).map(Number);
-    const predVals = rows.map((r) => r.predicted_ckwh).filter(isFiniteNum).map(Number);
-    const spikeCount = rows.filter((r) => r.spike_risk).length;
+    const unpubRows = rows.filter((r) => !isFiniteNum(r.actual_ckwh));
+    const predVals = unpubRows.map((r) => r.predicted_ckwh).filter(isFiniteNum).map(Number);
+    const spikeCount = unpubRows.filter((r) => r.spike_risk).length;
     const status =
       actualVals.length === rows.length && rows.length > 0
         ? "Actual"
@@ -502,17 +503,28 @@ function renderCurrentForecastCard(parent) {
   const todayRow = dailySummary.find((d) => d.date === todayLocal);
   const tomorrowRow = dailySummary.find((d) => d.date === tomorrowLocal);
 
-  const futureRows = hourly.filter((h) => h.timestamp_ms >= nowMs && isFiniteNum(h.predicted_ckwh));
-  const futurePredVals = futureRows.map((h) => Number(h.predicted_ckwh));
-  const forecastAvg = futurePredVals.length
-    ? futurePredVals.reduce((s, v) => s + v, 0) / futurePredVals.length
+  const futureRows = hourly.filter(
+    (h) =>
+      h.timestamp_ms >= nowMs &&
+      (isFiniteNum(h.actual_ckwh) || isFiniteNum(h.predicted_ckwh))
+  );
+  const effectivePrice = (h) =>
+    isFiniteNum(h.actual_ckwh) ? Number(h.actual_ckwh) : Number(h.predicted_ckwh);
+  const futureEffVals = futureRows.map(effectivePrice);
+  const forecastAvg = futureEffVals.length
+    ? futureEffVals.reduce((s, v) => s + v, 0) / futureEffVals.length
     : null;
 
   let peakRow = null;
+  let peakVal = null;
   for (const h of futureRows) {
-    if (!peakRow || Number(h.predicted_ckwh) > Number(peakRow.predicted_ckwh)) peakRow = h;
+    const val = effectivePrice(h);
+    if (!peakRow || val > peakVal) {
+      peakRow = h;
+      peakVal = val;
+    }
   }
-  const totalFutureSpikes = futureRows.filter((h) => h.spike_risk).length;
+  const totalFutureSpikes = futureRows.filter((h) => !isFiniteNum(h.actual_ckwh) && h.spike_risk).length;
 
   const todayVal = todayRow
     ? todayRow.status === "Actual"
@@ -560,7 +572,7 @@ function renderCurrentForecastCard(parent) {
       </div>
       <div class="metric-box">
         <div class="metric-label">7-Day Peak</div>
-        <div class="metric-value">${peakRow ? fmt(peakRow.predicted_ckwh, 2, " c/kWh") : "N/A"}</div>
+        <div class="metric-value">${peakRow ? fmt(peakVal, 2, " c/kWh") : "N/A"}</div>
         <div class="metric-sub">${peakRow ? esc(peakRow.local_time.slice(5)) : "No upcoming data"}</div>
       </div>
       <div class="metric-box">
@@ -599,21 +611,22 @@ function renderCurrentForecastCard(parent) {
   `;
   parent.appendChild(card);
 
-  buildInteractiveChart(hourly, card.querySelector("#chart-current"), {
+  const chartPoints = hourly.map((h) =>
+    isFiniteNum(h.actual_ckwh)
+      ? { ...h, predicted_ckwh: null, predicted_unscaled_ckwh: null, spike_risk: false }
+      : h
+  );
+
+  buildInteractiveChart(chartPoints, card.querySelector("#chart-current"), {
     nowMs,
     renderTooltip: (h) => {
-      const err =
-        isFiniteNum(h.actual_ckwh) && isFiniteNum(h.predicted_ckwh)
-          ? Number(h.predicted_ckwh) - Number(h.actual_ckwh)
-          : null;
-      const errLine =
-        err !== null ? `<div>Error (Pred - Act): ${fmtSigned(err, 2, " c/kWh")}</div>` : "";
+      const priceLines = isFiniteNum(h.actual_ckwh)
+        ? `<div>Actual: <strong>${fmt(h.actual_ckwh, 2, " c/kWh")}</strong></div>`
+        : `<div>Predicted: <strong>${fmt(h.predicted_ckwh, 2, " c/kWh")}</strong></div>` +
+          `<div>Unscaled: ${fmt(h.predicted_unscaled_ckwh, 2, " c/kWh")}</div>`;
       return (
         `<div><strong>${esc(h.local_time)}</strong></div>` +
-        `<div>Actual: <strong>${fmt(h.actual_ckwh, 2, " c/kWh")}</strong></div>` +
-        `<div>Predicted: <strong>${fmt(h.predicted_ckwh, 2, " c/kWh")}</strong></div>` +
-        `<div>Unscaled: ${fmt(h.predicted_unscaled_ckwh, 2, " c/kWh")}</div>` +
-        errLine +
+        priceLines +
         `<div>Wind: ${fmt(h.baltic_wind_mw, 0, " MW")} | Hydro: ${fmt(h.hydro_lv_mw, 0, " MW")}</div>`
       );
     },
