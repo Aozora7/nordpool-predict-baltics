@@ -68,3 +68,15 @@ def test_exporter_writes_strict_json_files(tmp_path):
 
     avg_arr = json.loads((tmp_path / "lv" / "averages.json").read_text(encoding="utf-8"))
     assert len(avg_arr) == len(forecast["daily_averages"])
+    assert "history" not in index_data["files"]["lv"]
+
+    export_index(
+        tmp_path,
+        generated_at="2026-10-10T10:15:00Z",
+        zones=["lv"],
+        zone_metrics={"lv": metrics},
+        shared_metrics={"wind": {"mae_mw": 50.0}},
+        include_history=True,
+    )
+    index_with_history = json.loads((tmp_path / "index.json").read_text(encoding="utf-8"))
+    assert index_with_history["files"]["lv"]["history"] == "lv/history.json"

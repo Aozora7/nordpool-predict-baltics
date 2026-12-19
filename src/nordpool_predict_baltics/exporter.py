@@ -141,17 +141,20 @@ def export_index(
     zones: list[str],
     zone_metrics: dict[str, Any],
     shared_metrics: dict[str, Any],
+    include_history: bool = False,
 ) -> dict[str, Any]:
     """Write top-level output/index.json summarizing zones, files, and metrics."""
-    files_map = {
-        z: {
+    files_map: dict[str, dict[str, str]] = {}
+    for z in zones:
+        entry = {
             "forecast": f"{z}/forecast.json",
             "prediction": f"{z}/prediction.json",
             "prediction_scaled": f"{z}/prediction_scaled.json",
             "averages": f"{z}/averages.json",
         }
-        for z in zones
-    }
+        if include_history:
+            entry["history"] = f"{z}/history.json"
+        files_map[z] = entry
     index_doc = {
         "generated_at": generated_at,
         "unit": "c/kWh",

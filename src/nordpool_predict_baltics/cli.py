@@ -10,6 +10,14 @@ from dotenv import load_dotenv
 from rich.console import Console
 from rich.table import Table
 
+from nordpool_predict_baltics.archive import (
+    DEFAULT_HISTORY_EXPORT_DAYS,
+    append_predictions_to_archive,
+    export_zone_history,
+    extract_out_of_sample_predictions,
+    load_prediction_archive,
+    save_prediction_archive,
+)
 from nordpool_predict_baltics.backtest import run_backtest, write_backtest_json
 from nordpool_predict_baltics.backtest_viz import render_backtest_html
 from nordpool_predict_baltics.config import DEFAULT_HISTORY_START_DATE, ZONE_TIMEZONES, ZONES
@@ -27,6 +35,7 @@ from nordpool_predict_baltics.models.price_model import train_and_predict_zone_p
 from nordpool_predict_baltics.models.scaler import apply_spike_risk_scaler
 from nordpool_predict_baltics.models.volatility_model import predict_daily_volatility
 from nordpool_predict_baltics.models.wind_model import predict_missing_baltic_wind
+from nordpool_predict_baltics.site_builder import build_site
 from nordpool_predict_baltics.sources import ensure_utc_timestamp
 
 app = typer.Typer(
@@ -108,6 +117,14 @@ def run(
     ),
     lookback_days: int = typer.Option(7, help="Incremental update lookback days"),
     forecast_days: int = typer.Option(7, help="Forecast horizon days ahead"),
+    archive: Path | None = typer.Option(
+        Path("data/prediction_archive.parquet"),
+        help="Path to Parquet prediction archive for live accuracy history",
+    ),
+    history_days: int = typer.Option(
+        DEFAULT_HISTORY_EXPORT_DAYS,
+        help="Days of archived prediction history to export per zone",
+    ),
 ) -> None:
     """Update dataset, train Stage 1-3 XGBoost models, and export strict JSON predictions."""
     load_dotenv()
@@ -144,6 +161,7 @@ def run(
     shared_metrics = {"wind": wind_metrics, "hydro": hydro_metrics}
     zone_metrics_map: dict[str, dict] = {}
     zone_forecasts: dict[str, dict] = {}
+    new_archive_batches: list[pd.DataFrame] = []
 
     for zone in zone_list:
         df_z = df_feat.copy()
@@ -171,6 +189,28 @@ def run(
             model_metrics=price_metrics,
             now_utc=now_utc,
         )
+        if archive is not None:
+            new_archive_batches.append(
+                extract_out_of_sample_predictions(df_window, zone, now_utc)
+            )
+
+    if archive is not None:
+        archive_df = load_prediction_archive(archive)
+        non_empty_batches = [batch for batch in new_archive_batches if not batch.empty]
+        if non_empty_batches:
+            new_rows = pd.concat(non_empty_batches, ignore_index=True)
+            archive_df = append_predictions_to_archive(archive_df, new_rows, now_utc=now_utc)
+            save_prediction_archive(archive_df, archive)
+        for zone in zone_list:
+            export_zone_history(
+                archive_df,
+                df_raw,
+                zone,
+                output,
+                generated_at=generated_at,
+                now_utc=now_utc,
+                history_days=history_days,
+            )
 
     export_index(
         output,
@@ -178,6 +218,7 @@ def run(
         zones=zone_list,
         zone_metrics=zone_metrics_map,
         shared_metrics=shared_metrics,
+        include_history=(archive is not None),
     )
 
     # Print summary tables
@@ -322,6 +363,27 @@ def backtest(
     console.print(daily_table)
     console.print(f"[green]HTML report:[/green] {html_path}")
     console.print(f"[green]JSON report:[/green] {json_path}")
+
+
+@app.command("build-site")
+def build_site_cmd(
+    site: Path = typer.Option(Path("site"), help="Static site source directory"),
+    output: Path = typer.Option(Path("output"), help="Prediction JSON output directory"),
+    dest: Path = typer.Option(Path("_site"), help="Destination directory for assembled site"),
+    allow_missing_data: bool = typer.Option(
+        False,
+        help="Allow building site before prediction JSON exists",
+    ),
+) -> None:
+    """Assemble static GitHub Pages site and published JSON files into dest."""
+    setup_logging()
+    built_path = build_site(
+        site,
+        output,
+        dest,
+        allow_missing_data=allow_missing_data,
+    )
+    console.print(f"[green]Site built:[/green] {built_path}")
 
 
 if __name__ == "__main__":
