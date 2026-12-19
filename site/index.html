@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
-<title>Baltic Nord Pool Spot Price Forecast</title>
+<title>Baltic Nord Pool Forecast</title>
 <link rel="stylesheet" href="./style.css" />
 <script src="./app.js" defer></script>
 </head>
@@ -11,7 +11,7 @@
 <div class="container">
   <header class="page-header">
     <div class="title-block">
-      <h1>Baltic Nord Pool Spot Price Forecast</h1>
+      <h1>Baltic Nord Pool Forecast</h1>
       <div class="meta" id="meta-line">Loading latest forecast metadata&hellip;</div>
     </div>
     <nav class="pill-group" id="zone-switcher" aria-label="Bidding zone selector">
@@ -28,13 +28,17 @@
   </main>
 
   <footer class="page-footer">
-    <div class="footer-links" id="footer-links">
-      <a href="./index.json">index.json</a>
-    </div>
-    <div class="footer-note">
-      Prices shown in <strong>c/kWh (ex-VAT)</strong> at 1-hour resolution.
-      Methodology inspired by
-      <a href="https://github.com/vividfog/nordpool-predict-fi" target="_blank" rel="noopener noreferrer">vividfog/nordpool-predict-fi</a>.
+    <p class="footer-methodology">
+      Hourly day-ahead spot prices in <strong>c/kWh (ex-VAT)</strong>, forecast 7 days ahead from
+      weather, wind, hydro, nuclear, and interconnector data (methodology based on
+      <a href="https://github.com/vividfog/nordpool-predict-fi" target="_blank" rel="noopener noreferrer">vividfog/nordpool-predict-fi</a>).
+      Past accuracy uses strictly out-of-sample archived forecasts issued before Nord Pool published
+      actual prices &mdash; real weather forecasts, no synthetic backtests.
+    </p>
+    <div class="footer-bottom">
+      <div class="footer-links" id="footer-links">
+        <a href="./index.json">index.json</a>
+      </div>
     </div>
   </footer>
 </div>

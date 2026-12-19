@@ -1,7 +1,6 @@
 "use strict";
 
 const SUPPORTED_ZONES = ["lv", "ee", "lt"];
-const ZONE_LABELS = { lv: "Latvia", ee: "Estonia", lt: "Lithuania" };
 const ZONE_FALLBACK_TZ = {
   lv: "Europe/Riga",
   ee: "Europe/Tallinn",
@@ -109,6 +108,26 @@ async function fetchJsonOptional(url) {
   return res.json();
 }
 
+function computeYAxisScale(vals) {
+  const rawMin = vals.length ? Math.min(...vals) : 0;
+  const rawMax = vals.length ? Math.max(...vals) : 20;
+  const baseMin = rawMin < 0 ? rawMin : 0;
+  const baseMax = rawMax > 0 ? rawMax : 0;
+  const span = baseMax - baseMin;
+
+  let step = 50;
+  if (span <= 10) step = 1;
+  else if (span <= 60) step = 5;
+  else if (span <= 120) step = 10;
+  else if (span <= 240) step = 20;
+
+  const yMin = baseMin < 0 ? Math.floor(baseMin / step) * step : 0;
+  let yMax = baseMax > 0 ? Math.ceil(baseMax / step) * step : 0;
+  if (yMin === yMax) yMax = yMin + step;
+
+  return { yMin, yMax, step };
+}
+
 function buildInteractiveChart(points, container, options = {}) {
   if (!points || !points.length) return;
 
@@ -124,15 +143,7 @@ function buildInteractiveChart(points, container, options = {}) {
     if (isFiniteNum(p.predicted_ckwh)) vals.push(Number(p.predicted_ckwh));
     if (isFiniteNum(p.predicted_unscaled_ckwh)) vals.push(Number(p.predicted_unscaled_ckwh));
   }
-  let yMin = vals.length ? Math.min(...vals) : 0;
-  let yMax = vals.length ? Math.max(...vals) : 20;
-  if (yMin === yMax) {
-    yMin -= 1;
-    yMax += 1;
-  }
-  const margin = (yMax - yMin) * 0.08;
-  yMin -= margin;
-  yMax += margin;
+  const { yMin, yMax, step } = computeYAxisScale(vals);
 
   const xOf = (i) => {
     const frac = points.length === 1 ? 0.5 : i / (points.length - 1);
@@ -154,12 +165,25 @@ function buildInteractiveChart(points, container, options = {}) {
     preserveAspectRatio: "none",
   });
 
-  // Horizontal grid lines & Y ticks
-  const yTicks = 5;
-  for (let t = 0; t <= yTicks; t++) {
-    const v = yMin + (t / yTicks) * (yMax - yMin);
+  // Horizontal grid lines & integer Y ticks (zero-anchored unless negatives present)
+  for (let v = yMin; v <= yMax; v += step) {
     const y = yOf(v);
-    el("line", { x1: pad.left, y1: y, x2: width - pad.right, y2: y, stroke: "#1f2c47" }, svg);
+    const lineAttrs = {
+      x1: pad.left,
+      y1: y,
+      x2: width - pad.right,
+      y2: y,
+      stroke: "#1f2c47",
+    };
+    if (v === 0) {
+      if (yMin < 0) {
+        lineAttrs.stroke = "#475569";
+        lineAttrs["stroke-dasharray"] = "4,4";
+      } else {
+        lineAttrs.stroke = "#3b4f7a";
+      }
+    }
+    el("line", lineAttrs, svg);
     const label = el(
       "text",
       {
@@ -171,24 +195,7 @@ function buildInteractiveChart(points, container, options = {}) {
       },
       svg
     );
-    label.textContent = v.toFixed(1);
-  }
-
-  // Zero reference line if visible
-  if (yMin < 0 && yMax > 0) {
-    const y0 = yOf(0);
-    el(
-      "line",
-      {
-        x1: pad.left,
-        y1: y0,
-        x2: width - pad.right,
-        y2: y0,
-        stroke: "#475569",
-        "stroke-dasharray": "4,4",
-      },
-      svg
-    );
+    label.textContent = String(v);
   }
 
   // X midnight ticks
@@ -416,15 +423,13 @@ function updateChrome() {
   if (state.forecast) {
     const tz = state.forecast.timezone || ZONE_FALLBACK_TZ[z];
     const genLocal = formatInTz(state.forecast.generated_at, tz);
-    const genUtc = formatUtcShort(state.forecast.generated_at);
     meta.innerHTML =
-      `Updated: <strong>${esc(genLocal)}</strong> (${esc(tz)}) &middot; ` +
-      `${esc(genUtc)} &middot; Unit: <strong>${esc(state.forecast.unit || "c/kWh")} ex-VAT</strong> &middot; ` +
-      `Resolution: <strong>${esc(state.forecast.resolution || "1h")}</strong>`;
+      `Updated ${esc(genLocal)} (${esc(tz)}) &middot; ` +
+      `${esc(state.forecast.unit || "c/kWh")} ex-VAT`;
   } else if (state.index) {
     meta.innerHTML =
-      `Updated: <strong>${esc(formatUtcShort(state.index.generated_at))}</strong> &middot; ` +
-      `Unit: <strong>${esc(state.index.unit || "c/kWh")} ex-VAT</strong>`;
+      `Updated ${esc(formatUtcShort(state.index.generated_at))} &middot; ` +
+      `${esc(state.index.unit || "c/kWh")} ex-VAT`;
   } else {
     meta.textContent = "Awaiting first published forecast run";
   }
@@ -458,7 +463,7 @@ function renderCurrentForecastCard(parent) {
         ? currentHour.predicted_ckwh
         : null;
   const currentSource =
-    currentHour && isFiniteNum(currentHour.actual_ckwh) ? "Actual spot price" : "Predicted";
+    currentHour && isFiniteNum(currentHour.actual_ckwh) ? "Actual" : "Predicted";
 
   // Group hourly rows by local date for daily status and stats
   const dayBuckets = new Map();
@@ -522,19 +527,16 @@ function renderCurrentForecastCard(parent) {
       : tomorrowRow.predAvg
     : null;
   const tomorrowSub = tomorrowRow
-    ? tomorrowRow.status === "Actual"
-      ? "Actual (published)"
-      : tomorrowRow.status === "Partial"
-        ? "Partial actual"
-        : "Predicted"
+    ? tomorrowRow.status === "Forecast"
+      ? "Predicted"
+      : tomorrowRow.status
     : "No data";
 
   const card = document.createElement("section");
   card.className = "zone-card";
   card.innerHTML = `
     <div class="zone-header">
-      <h2>${esc(fc.zone)} (${esc(ZONE_LABELS[state.zone] || "")}) — Current 7-Day Forecast</h2>
-      <div class="zone-sub">${esc(tz)} | ${hourly.length} hourly points | ${totalFutureSpikes} upcoming spike-risk</div>
+      <h2>7-Day Forecast</h2>
     </div>
     <div class="metrics-grid">
       <div class="metric-box">
@@ -545,17 +547,16 @@ function renderCurrentForecastCard(parent) {
       <div class="metric-box">
         <div class="metric-label">Today Avg</div>
         <div class="metric-value">${fmt(todayVal, 2, " c/kWh")}</div>
-        <div class="metric-sub">${esc(todayLocal)} · ${esc(todaySub)}</div>
+        <div class="metric-sub">${esc(todaySub)}</div>
       </div>
       <div class="metric-box">
         <div class="metric-label">Tomorrow Avg</div>
         <div class="metric-value">${fmt(tomorrowVal, 2, " c/kWh")}</div>
-        <div class="metric-sub">${esc(tomorrowLocal)} · ${esc(tomorrowSub)}</div>
+        <div class="metric-sub">${esc(tomorrowSub)}</div>
       </div>
       <div class="metric-box">
-        <div class="metric-label">7-Day Forecast Avg</div>
+        <div class="metric-label">7-Day Avg</div>
         <div class="metric-value">${fmt(forecastAvg, 2, " c/kWh")}</div>
-        <div class="metric-sub">Upcoming ${futureRows.length} hours</div>
       </div>
       <div class="metric-box">
         <div class="metric-label">7-Day Peak</div>
@@ -565,7 +566,6 @@ function renderCurrentForecastCard(parent) {
       <div class="metric-box">
         <div class="metric-label">Spike-Risk Hours</div>
         <div class="metric-value">${totalFutureSpikes}</div>
-        <div class="metric-sub">Scaled low-wind peaks</div>
       </div>
     </div>
     <div class="legend">
@@ -654,8 +654,7 @@ function renderHistoryCard(parent) {
   if (!hist || !hist.horizons) {
     card.innerHTML = `
       <div class="zone-header">
-        <h2>${esc(state.zone.toUpperCase())} — Past Predictions vs. Actual Prices</h2>
-        <div class="zone-sub">Live prediction archive</div>
+        <h2>Past Predictions vs. Actual</h2>
       </div>
       <div class="empty-state">
         <strong>Prediction archive not published yet.</strong>
@@ -773,21 +772,10 @@ function renderHistoryCard(parent) {
 
   card.innerHTML = `
     <div class="zone-header">
-      <div>
-        <h2>${esc(hist.zone)} — Past Predictions vs. Actual Prices</h2>
-        <div class="zone-sub">
-          ${evaluated} evaluated hours &middot; ${summary.total_runs || 0} archived runs &middot;
-          last ${hist.history_days || 30} days
-        </div>
-      </div>
+      <h2>Past Predictions vs. Actual</h2>
       <div class="pill-group" id="horizon-switcher" aria-label="Forecast horizon selector">
         ${pillsHtml}
       </div>
-    </div>
-    <div class="banner">
-      <strong>Live archive methodology:</strong> Only strictly out-of-sample forecasts issued
-      <em>before</em> Nord Pool published actual spot prices are archived — using real weather
-      forecasts available at the time of each run, with zero target leakage and no synthetic backtest.
     </div>
     ${bodyHtml}
   `;
