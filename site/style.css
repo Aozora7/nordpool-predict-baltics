@@ -226,7 +226,7 @@ h2 {
 .chart-wrap {
   position: relative;
   width: 100%;
-  overflow: hidden;
+  overflow: visible;
   margin-bottom: 18px;
   touch-action: pan-y;
 }
@@ -387,12 +387,162 @@ tr.row-holiday td {
 
 @media (max-width: 640px) {
   body {
-    padding: 14px;
+    padding: 10px 8px 18px;
   }
-  .zone-card {
-    padding: 14px;
+
+  .page-header {
+    gap: 8px;
+    margin-bottom: 10px;
   }
+
   .title-block h1 {
-    font-size: 1.35rem;
+    font-size: 1.15rem;
+    margin-bottom: 2px;
+  }
+
+  .meta {
+    font-size: 0.76rem;
+  }
+
+  .pill-group {
+    gap: 6px;
+  }
+
+  #zone-switcher {
+    width: 100%;
+  }
+
+  #zone-switcher .pill-btn {
+    flex: 1 1 0;
+    justify-content: center;
+    padding: 6px 4px;
+    font-size: 0.76rem;
+    white-space: nowrap;
+  }
+
+  #horizon-switcher .pill-btn {
+    padding: 4px 8px;
+    font-size: 0.74rem;
+    gap: 4px;
+    white-space: nowrap;
+  }
+
+  .zone-card {
+    background: transparent;
+    border: none;
+    border-top: 1px solid var(--border);
+    border-radius: 0;
+    padding: 14px 0 16px;
+    margin-bottom: 0;
+  }
+
+  .zone-header {
+    gap: 8px;
+    margin-bottom: 10px;
+  }
+
+  h2 {
+    font-size: 1.05rem;
+  }
+
+  .metrics-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 6px;
+    margin-bottom: 10px;
+  }
+
+  .metric-box {
+    padding: 6px 7px;
+    border-radius: 6px;
+    background: rgba(17, 26, 46, 0.7);
+  }
+
+  .metric-label {
+    font-size: 0.62rem;
+    letter-spacing: 0.02em;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .metric-value {
+    font-size: 0.9rem;
+    margin-top: 1px;
+    white-space: nowrap;
+  }
+
+  .metric-sub {
+    font-size: 0.66rem;
+    margin-top: 1px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .legend {
+    gap: 4px 10px;
+    font-size: 0.72rem;
+    margin-bottom: 6px;
+  }
+
+  .legend-item {
+    gap: 4px;
+  }
+
+  .swatch,
+  .swatch-dashed,
+  .swatch-now {
+    width: 10px;
+  }
+
+  .swatch-weekend,
+  .swatch-holiday {
+    width: 10px;
+    height: 8px;
+  }
+
+  .chart-wrap {
+    margin-bottom: 12px;
+  }
+
+  .tooltip {
+    top: auto !important;
+    bottom: calc(100% + 6px);
+    width: max-content;
+    max-width: 100%;
+    white-space: normal;
+    font-size: 0.74rem;
+    line-height: 1.38;
+    padding: 7px 9px;
+    box-shadow: 0 6px 18px rgba(0, 0, 0, 0.55);
+  }
+
+  .table-wrap {
+    -webkit-overflow-scrolling: touch;
+  }
+
+  table {
+    font-size: 0.78rem;
+    min-width: 480px;
+  }
+
+  th,
+  td {
+    padding: 5px 6px;
+  }
+
+  th {
+    font-size: 0.68rem;
+  }
+
+  .empty-state {
+    padding: 14px 12px;
+    font-size: 0.84rem;
+  }
+
+  .page-footer {
+    margin-top: 0;
+    padding-top: 14px;
+    font-size: 0.76rem;
   }
 }

@@ -19,7 +19,16 @@ const WEEKDAY_LONG = [
   "Saturday",
 ];
 const STORAGE_KEY_ZONE = "nordpool_baltics_zone";
+const COMPACT_MEDIA_QUERY = "(max-width: 640px)";
 let chartClipSeq = 0;
+
+function isCompactViewport() {
+  return (
+    typeof window !== "undefined" &&
+    typeof window.matchMedia === "function" &&
+    window.matchMedia(COMPACT_MEDIA_QUERY).matches
+  );
+}
 
 // Fallback for fixed Baltic holidays if an older JSON lacks the `holidays` map
 const FIXED_BALTIC_HOLIDAYS = {
@@ -277,11 +286,18 @@ function computeYAxisScale(vals) {
 function buildInteractiveChart(points, container, options = {}) {
   if (!points || !points.length) return;
 
-  const width = 1080;
-  const height = 310;
-  const pad = { top: 20, right: 28, bottom: 34, left: 52 };
+  const compact = isCompactViewport();
+  const width = compact ? 440 : 1080;
+  const height = compact ? 240 : 310;
+  const pad = compact
+    ? { top: 14, right: 16, bottom: 26, left: 30 }
+    : { top: 20, right: 28, bottom: 34, left: 52 };
   const plotW = width - pad.left - pad.right;
   const plotH = height - pad.top - pad.bottom;
+  const fontSize = "11";
+  const yLabelOffset = compact ? 5 : 8;
+  const minLabelGap = compact ? 46 : 42;
+  const dotRadius = compact ? 3 : 3.5;
 
   const vals = [];
   for (const p of points) {
@@ -400,11 +416,11 @@ function buildInteractiveChart(points, container, options = {}) {
     const label = el(
       "text",
       {
-        x: pad.left - 8,
+        x: pad.left - yLabelOffset,
         y: y + 4,
         "text-anchor": "end",
         fill: "#94a3b8",
-        "font-size": "11",
+        "font-size": fontSize,
       },
       svg
     );
@@ -419,8 +435,17 @@ function buildInteractiveChart(points, container, options = {}) {
     }
   });
 
-  const labelStride =
-    midnightIndices.length > 20 ? 3 : midnightIndices.length > 10 ? 2 : 1;
+  const labelStride = compact
+    ? midnightIndices.length > 18
+      ? 4
+      : midnightIndices.length > 9
+        ? 2
+        : 1
+    : midnightIndices.length > 20
+      ? 3
+      : midnightIndices.length > 10
+        ? 2
+        : 1;
   let lastLabelX = -Infinity;
 
   if (midnightIndices.length > 0) {
@@ -451,15 +476,15 @@ function buildInteractiveChart(points, container, options = {}) {
           holidayGridGroup
         );
       }
-      if (k % labelStride === 0 && x - lastLabelX >= 42) {
+      if (k % labelStride === 0 && x - lastLabelX >= minLabelGap) {
         const lbl = el(
           "text",
           {
             x,
-            y: height - 10,
+            y: height - (compact ? 7 : 10),
             "text-anchor": "middle",
             fill: "#94a3b8",
-            "font-size": "11",
+            "font-size": fontSize,
           },
           svg
         );
@@ -473,10 +498,10 @@ function buildInteractiveChart(points, container, options = {}) {
       "text",
       {
         x,
-        y: height - 10,
+        y: height - (compact ? 7 : 10),
         "text-anchor": "middle",
         fill: "#94a3b8",
-        "font-size": "11",
+        "font-size": fontSize,
       },
       svg
     );
@@ -575,7 +600,7 @@ function buildInteractiveChart(points, container, options = {}) {
         {
           cx: xOf(i),
           cy: yOf(Number(p.predicted_ckwh)),
-          r: 3.5,
+          r: dotRadius,
           fill: "#fb923c",
           stroke: "#fef08a",
           "stroke-width": "1.3",
@@ -625,12 +650,22 @@ function buildInteractiveChart(points, container, options = {}) {
     tooltip.innerHTML = options.renderTooltip(p);
     tooltip.style.display = "block";
 
-    const px = clientX - rect.left;
-    const py = clientY - rect.top;
-    const leftPos =
-      px + 14 + tooltip.offsetWidth > rect.width ? px - tooltip.offsetWidth - 14 : px + 14;
-    tooltip.style.left = `${Math.max(4, leftPos)}px`;
-    tooltip.style.top = `${Math.max(4, py - 24)}px`;
+    if (compact) {
+      const px = clientX - rect.left;
+      const tipW = tooltip.offsetWidth;
+      const maxLeft = Math.max(0, rect.width - tipW);
+      const leftPos = Math.min(maxLeft, Math.max(0, px - tipW / 2));
+      tooltip.style.left = `${leftPos}px`;
+    } else {
+      const px = clientX - rect.left;
+      const py = clientY - rect.top;
+      const leftPos =
+        px + 14 + tooltip.offsetWidth > rect.width ? px - tooltip.offsetWidth - 14 : px + 14;
+      const maxTop = Math.max(4, rect.height - tooltip.offsetHeight - 4);
+      const topPos = Math.min(maxTop, Math.max(4, py - 24));
+      tooltip.style.left = `${Math.max(4, leftPos)}px`;
+      tooltip.style.top = `${topPos}px`;
+    }
   };
 
   const hideTooltip = () => {
@@ -659,6 +694,7 @@ function buildInteractiveChart(points, container, options = {}) {
     { passive: true }
   );
   svg.addEventListener("touchend", hideTooltip);
+  svg.addEventListener("touchcancel", hideTooltip);
 }
 
 function updateChrome() {
@@ -1275,6 +1311,18 @@ document.addEventListener("DOMContentLoaded", () => {
       }
     });
   });
+
+  if (typeof window.matchMedia === "function") {
+    const mq = window.matchMedia(COMPACT_MEDIA_QUERY);
+    const onBreakpointChange = () => {
+      if (state.forecast) renderAll();
+    };
+    if (typeof mq.addEventListener === "function") {
+      mq.addEventListener("change", onBreakpointChange);
+    } else if (typeof mq.addListener === "function") {
+      mq.addListener(onBreakpointChange);
+    }
+  }
 
   loadZone(state.zone);
 });
