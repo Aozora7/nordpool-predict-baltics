@@ -218,8 +218,8 @@ h2 {
   width: 12px;
   height: 10px;
   border-radius: 2px;
-  background: rgba(250, 204, 21, 0.22);
-  border: 1px solid rgba(250, 204, 21, 0.45);
+  background: rgba(244, 63, 94, 0.26);
+  border: 1px solid rgba(244, 63, 94, 0.55);
   display: inline-block;
 }
 
@@ -251,6 +251,15 @@ svg.chart {
   box-shadow: 0 8px 20px rgba(0, 0, 0, 0.45);
   display: none;
   z-index: 10;
+}
+
+.tooltip-day {
+  color: var(--muted);
+}
+
+.tooltip-holiday {
+  color: #fda4af;
+  font-weight: 500;
 }
 
 .table-wrap {
@@ -301,7 +310,7 @@ tr.row-weekend td {
 }
 
 tr.row-holiday td {
-  background: rgba(250, 204, 21, 0.065);
+  background: rgba(244, 63, 94, 0.085);
 }
 
 .status-badge {

@@ -9,7 +9,17 @@ const ZONE_FALLBACK_TZ = {
 const HORIZON_ORDER = ["1d", "3d", "7d"];
 const ARCHIVE_TABLE_PRIORITY = ["3d", "1d", "7d"];
 const WEEKDAY_SHORT = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+const WEEKDAY_LONG = [
+  "Sunday",
+  "Monday",
+  "Tuesday",
+  "Wednesday",
+  "Thursday",
+  "Friday",
+  "Saturday",
+];
 const STORAGE_KEY_ZONE = "nordpool_baltics_zone";
+let chartClipSeq = 0;
 
 // Fallback for fixed Baltic holidays if an older JSON lacks the `holidays` map
 const FIXED_BALTIC_HOLIDAYS = {
@@ -142,19 +152,17 @@ function isWeekendDate(dateStr) {
 
 function formatDateWithWeekday(dateStr) {
   if (!dateStr) return "N/A";
-  return `${WEEKDAY_SHORT[getDayOfWeek(dateStr)]}, ${dateStr}`;
+  return `${dateStr} (${WEEKDAY_SHORT[getDayOfWeek(dateStr)]})`;
 }
 
-function formatLocalTimeWithWeekday(localTime) {
-  if (!localTime || localTime.length < 10) return String(localTime || "N/A");
-  return `${WEEKDAY_SHORT[getDayOfWeek(localTime.slice(0, 10))]}, ${localTime}`;
+function getWeekdayLong(dateStr) {
+  if (!dateStr || dateStr.length < 10) return "";
+  return WEEKDAY_LONG[getDayOfWeek(dateStr.slice(0, 10))];
 }
 
 function formatLeadTime(hours) {
   if (!isFiniteNum(hours)) return "N/A";
-  const h = Number(hours);
-  if (h < 24) return `${Math.max(0, Math.round(h))}h`;
-  return `${(h / 24).toFixed(1)}d`;
+  return `${Math.max(0, Math.round(Number(hours)))}h`;
 }
 
 function resolveHolidayMap(zone, rawHolidays, dates) {
@@ -305,6 +313,7 @@ function buildInteractiveChart(points, container, options = {}) {
 
   // Weekend & public holiday background shading (drawn behind gridlines & series)
   const holidayMap = options.holidays || {};
+  const holidayBands = [];
   let runStart = 0;
   while (runStart < points.length) {
     const runDate = points[runStart].local_time.slice(0, 10);
@@ -319,6 +328,7 @@ function buildInteractiveChart(points, container, options = {}) {
       const x2 = runEnd + 1 < points.length ? xOf(runEnd + 1) : width - pad.right;
       const rectW = Math.max(0, x2 - x1);
       if (rectW > 0) {
+        if (isHoliday) holidayBands.push({ x: x1, width: rectW });
         el(
           "rect",
           {
@@ -326,13 +336,33 @@ function buildInteractiveChart(points, container, options = {}) {
             y: pad.top,
             width: rectW.toFixed(2),
             height: plotH,
-            fill: isHoliday ? "rgba(250, 204, 21, 0.10)" : "rgba(148, 163, 184, 0.08)",
+            fill: isHoliday ? "rgba(244, 63, 94, 0.13)" : "rgba(148, 163, 184, 0.08)",
           },
           svg
         );
       }
     }
     runStart = runEnd + 1;
+  }
+
+  let holidayGridGroup = null;
+  if (holidayBands.length > 0) {
+    const clipId = `holiday-clip-${++chartClipSeq}`;
+    const defs = el("defs", {}, svg);
+    const clipPath = el("clipPath", { id: clipId }, defs);
+    for (const band of holidayBands) {
+      el(
+        "rect",
+        {
+          x: band.x.toFixed(2),
+          y: pad.top,
+          width: band.width.toFixed(2),
+          height: plotH,
+        },
+        clipPath
+      );
+    }
+    holidayGridGroup = el("g", { "clip-path": `url(#${clipId})` }, null);
   }
 
   // Horizontal grid lines & integer Y ticks (zero-anchored unless negatives present)
@@ -343,17 +373,30 @@ function buildInteractiveChart(points, container, options = {}) {
       y1: y,
       x2: width - pad.right,
       y2: y,
-      stroke: "#1f2c47",
+      stroke: "rgba(148, 163, 184, 0.14)",
+    };
+    const holidayLineAttrs = {
+      x1: pad.left,
+      y1: y,
+      x2: width - pad.right,
+      y2: y,
+      stroke: "#4c3148",
     };
     if (v === 0) {
       if (yMin < 0) {
-        lineAttrs.stroke = "#475569";
+        lineAttrs.stroke = "rgba(148, 163, 184, 0.38)";
         lineAttrs["stroke-dasharray"] = "4,4";
+        holidayLineAttrs.stroke = "#7c4968";
+        holidayLineAttrs["stroke-dasharray"] = "4,4";
       } else {
-        lineAttrs.stroke = "#3b4f7a";
+        lineAttrs.stroke = "rgba(148, 163, 184, 0.28)";
+        holidayLineAttrs.stroke = "#6c4460";
       }
     }
     el("line", lineAttrs, svg);
+    if (holidayGridGroup) {
+      el("line", holidayLineAttrs, holidayGridGroup);
+    }
     const label = el(
       "text",
       {
@@ -384,7 +427,30 @@ function buildInteractiveChart(points, container, options = {}) {
     midnightIndices.forEach((ptIdx, k) => {
       const d = points[ptIdx].local_time.slice(0, 10);
       const x = xOf(ptIdx);
-      el("line", { x1: x, y1: pad.top, x2: x, y2: height - pad.bottom, stroke: "#1b263d" }, svg);
+      el(
+        "line",
+        {
+          x1: x,
+          y1: pad.top,
+          x2: x,
+          y2: height - pad.bottom,
+          stroke: "rgba(148, 163, 184, 0.10)",
+        },
+        svg
+      );
+      if (holidayGridGroup) {
+        el(
+          "line",
+          {
+            x1: x,
+            y1: pad.top,
+            x2: x,
+            y2: height - pad.bottom,
+            stroke: "#422b40",
+          },
+          holidayGridGroup
+        );
+      }
       if (k % labelStride === 0 && x - lastLabelX >= 42) {
         const lbl = el(
           "text",
@@ -415,6 +481,10 @@ function buildInteractiveChart(points, container, options = {}) {
       svg
     );
     lbl.textContent = points[0].local_time.slice(5, 10);
+  }
+
+  if (holidayGridGroup) {
+    svg.appendChild(holidayGridGroup);
   }
 
   // Optional "Now" vertical reference marker
@@ -852,16 +922,19 @@ function renderCurrentForecastCard(parent) {
     nowMs,
     holidays: holidayMap,
     renderTooltip: (h) => {
+      const weekdayLine = `<div class="tooltip-day">${esc(getWeekdayLong(h.local_date))}</div>`;
       const hName = holidayMap[h.local_date];
-      const headerText = hName
-        ? `${formatLocalTimeWithWeekday(h.local_time)} · ${hName}`
-        : formatLocalTimeWithWeekday(h.local_time);
+      const holidayLine = hName
+        ? `<div class="tooltip-holiday">${esc(hName)}</div>`
+        : "";
       const priceLines = isFiniteNum(h.actual_ckwh)
         ? `<div>Actual: <strong>${fmt(h.actual_ckwh, 2, " c/kWh")}</strong></div>`
         : `<div>Predicted: <strong>${fmt(h.predicted_ckwh, 2, " c/kWh")}</strong></div>` +
           `<div>Unscaled: ${fmt(h.predicted_unscaled_ckwh, 2, " c/kWh")}</div>`;
       return (
-        `<div><strong>${esc(headerText)}</strong></div>` +
+        `<div><strong>${esc(h.local_time)}</strong></div>` +
+        weekdayLine +
+        holidayLine +
         priceLines +
         `<div>Wind: ${fmt(h.baltic_wind_mw, 0, " MW")} | Hydro: ${fmt(h.hydro_lv_mw, 0, " MW")}</div>`
       );
@@ -1078,15 +1151,20 @@ function renderHistoryCard(parent) {
       holidays: histHolidays,
       renderTooltip: (h) => {
         const localDate = h.local_time ? h.local_time.slice(0, 10) : "";
+        const weekdayLine = localDate
+          ? `<div class="tooltip-day">${esc(getWeekdayLong(localDate))}</div>`
+          : "";
         const hName = histHolidays[localDate];
-        const headerText = hName
-          ? `${formatLocalTimeWithWeekday(h.local_time)} · ${hName}`
-          : formatLocalTimeWithWeekday(h.local_time);
+        const holidayLine = hName
+          ? `<div class="tooltip-holiday">${esc(hName)}</div>`
+          : "";
         const issuedText = h.issued_at
           ? `${formatUtcShort(h.issued_at)} (${fmt(h.lead_hours, 1, "h")} ahead)`
           : "No archived forecast";
         return (
-          `<div><strong>${esc(headerText)}</strong></div>` +
+          `<div><strong>${esc(h.local_time)}</strong></div>` +
+          weekdayLine +
+          holidayLine +
           `<div>Issued: ${esc(issuedText)}</div>` +
           `<div>Actual: <strong>${fmt(h.actual_ckwh, 2, " c/kWh")}</strong></div>` +
           `<div>Predicted: <strong>${fmt(h.predicted_ckwh, 2, " c/kWh")}</strong></div>` +
