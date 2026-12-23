@@ -2,6 +2,7 @@
 
 import json
 import logging
+from datetime import date
 from pathlib import Path
 from typing import Any
 from zoneinfo import ZoneInfo
@@ -13,6 +14,7 @@ from sklearn.metrics import mean_absolute_error
 from nordpool_predict_baltics.backtest import _clean_float, _compute_zone_metrics, _ts_to_ms
 from nordpool_predict_baltics.config import ZONE_TIMEZONES
 from nordpool_predict_baltics.sources import ensure_utc_timestamp, to_utc_hourly_ns
+from nordpool_predict_baltics.sources.holidays_src import get_zone_holidays
 
 logger = logging.getLogger(__name__)
 
@@ -302,6 +304,7 @@ def build_zone_history_report(
     window_start = max_actual_ts - pd.Timedelta(days=history_days)
 
     horizons_out: dict[str, Any] = {}
+    seen_local_dates: set[date] = set()
     for h_key, spec in horizons.items():
         min_h = float(spec["min_hours"])
         max_h = float(spec["max_hours"])
@@ -392,6 +395,7 @@ def build_zone_history_report(
         ts_utc = pd.to_datetime(df_eval["timestamp"], utc=True)
         ts_local = ts_utc.dt.tz_convert(tz)
         df_eval["_local_date"] = ts_local.dt.date
+        seen_local_dates.update(df_eval["_local_date"].tolist())
 
         hourly_records: list[dict[str, Any]] = []
         for idx, row in df_eval.iterrows():
@@ -483,6 +487,7 @@ def build_zone_history_report(
         "vat_included": False,
         "generated_at": generated_at,
         "history_days": int(history_days),
+        "holidays": get_zone_holidays(z_lower, seen_local_dates),
         "archive_summary": archive_summary,
         "horizons": horizons_out,
     }

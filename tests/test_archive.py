@@ -165,6 +165,7 @@ def test_build_and_export_history_multi_horizon_and_gaps(tmp_path):
     loaded = json.loads(out_file.read_text(encoding="utf-8"))
     assert loaded["zone"] == "LV"
     assert loaded["timezone"] == "Europe/Riga"
+    assert loaded["holidays"] == {}
     assert loaded["archive_summary"]["total_runs"] == len(run_times)
 
     for key in ("1d", "3d", "7d"):

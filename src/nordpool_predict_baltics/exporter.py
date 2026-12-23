@@ -10,6 +10,7 @@ from zoneinfo import ZoneInfo
 import pandas as pd
 
 from nordpool_predict_baltics.config import ZONE_TIMEZONES
+from nordpool_predict_baltics.sources.holidays_src import get_zone_holidays
 
 
 def _clean_float(value: Any, *, digits: int | None = 4) -> float | None:
@@ -120,6 +121,7 @@ def export_zone_predictions(
         "vat_included": False,
         "resolution": "1h",
         "generated_at": generated_at,
+        "holidays": get_zone_holidays(zone, work["_local_date"]),
         "model_metrics": model_metrics,
         "daily_averages": daily_records,
         "hourly": hourly_records,

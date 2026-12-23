@@ -1,11 +1,24 @@
 """Offline Baltic public holiday indicator generator."""
 
+from collections.abc import Iterable
+from datetime import date
 from zoneinfo import ZoneInfo
 
 import holidays
 import pandas as pd
 
 from nordpool_predict_baltics.config import ZONE_TIMEZONES, ZONES
+
+
+def get_zone_holidays(zone: str, local_dates: Iterable[date]) -> dict[str, str]:
+    """Return sorted {YYYY-MM-DD: holiday_name} map for local_dates in zone."""
+    unique_dates = sorted({d for d in local_dates if d is not None})
+    if not unique_dates:
+        return {}
+
+    years = sorted({d.year for d in unique_dates})
+    cal = holidays.country_holidays(zone.upper(), years=years)
+    return {d.isoformat(): str(cal[d]) for d in unique_dates if d in cal}
 
 
 def add_holidays(df: pd.DataFrame, *, zones: tuple[str, ...] = ZONES) -> pd.DataFrame:

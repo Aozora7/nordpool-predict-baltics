@@ -80,3 +80,35 @@ def test_exporter_writes_strict_json_files(tmp_path):
     )
     index_with_history = json.loads((tmp_path / "index.json").read_text(encoding="utf-8"))
     assert index_with_history["files"]["lv"]["history"] == "lv/history.json"
+    assert forecast["holidays"] == {}
+
+
+def test_exporter_includes_zone_holidays_map(tmp_path):
+    now_utc = pd.Timestamp("2026-12-23T12:00:00Z")
+    ts = pd.date_range("2026-12-23T22:00:00Z", periods=72, freq="h", tz="UTC")
+    df_win = pd.DataFrame(
+        {
+            "timestamp": ts,
+            "predicted_ckwh": [10.0] * len(ts),
+            "predicted_unscaled_ckwh": [10.0] * len(ts),
+            "predicted_scaled_ckwh": [np.nan] * len(ts),
+            "price_lv": [np.nan] * len(ts),
+            "spike_risk": [False] * len(ts),
+            "volatile_likelihood": [0.2] * len(ts),
+            "baltic_wind_mw": [300.0] * len(ts),
+            "hydro_lv_mw": [350.0] * len(ts),
+        }
+    )
+
+    forecast = export_zone_predictions(
+        df_win,
+        "lv",
+        tmp_path,
+        generated_at="2026-12-23T12:00:00Z",
+        model_metrics={},
+        now_utc=now_utc,
+    )
+    assert "2026-12-24" in forecast["holidays"]
+    assert "2026-12-25" in forecast["holidays"]
+    assert "2026-12-26" in forecast["holidays"]
+    assert "2026-12-23" not in forecast["holidays"]
