@@ -7,7 +7,40 @@ const ZONE_FALLBACK_TZ = {
   lt: "Europe/Vilnius",
 };
 const HORIZON_ORDER = ["1d", "3d", "7d"];
+const ARCHIVE_TABLE_PRIORITY = ["3d", "1d", "7d"];
+const WEEKDAY_SHORT = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 const STORAGE_KEY_ZONE = "nordpool_baltics_zone";
+
+// Fallback for fixed Baltic holidays if an older JSON lacks the `holidays` map
+const FIXED_BALTIC_HOLIDAYS = {
+  common: {
+    "01-01": "New Year's Day",
+    "05-01": "Labour Day",
+    "06-24": "Midsummer Day",
+    "12-24": "Christmas Eve",
+    "12-25": "Christmas Day",
+    "12-26": "Second Day of Christmas",
+  },
+  lv: {
+    "05-04": "Restoration of Independence Day",
+    "06-23": "Midsummer Eve",
+    "11-18": "Proclamation Day",
+    "12-31": "New Year's Eve",
+  },
+  ee: {
+    "02-24": "Independence Day",
+    "06-23": "Victory Day",
+    "08-20": "Day of Restoration of Independence",
+  },
+  lt: {
+    "02-16": "Day of Restoration of the State",
+    "03-11": "Day of Restoration of Independence",
+    "07-06": "Statehood Day",
+    "08-15": "Assumption Day",
+    "11-01": "All Saints' Day",
+    "11-02": "All Souls' Day",
+  },
+};
 
 const state = {
   index: null,
@@ -97,6 +130,111 @@ function addDaysIso(dateStr, days) {
   return dt.toISOString().slice(0, 10);
 }
 
+function getDayOfWeek(dateStr) {
+  const [y, m, d] = dateStr.split("-").map(Number);
+  return new Date(Date.UTC(y, m - 1, d)).getUTCDay();
+}
+
+function isWeekendDate(dateStr) {
+  const dow = getDayOfWeek(dateStr);
+  return dow === 0 || dow === 6;
+}
+
+function formatDateWithWeekday(dateStr) {
+  if (!dateStr) return "N/A";
+  return `${WEEKDAY_SHORT[getDayOfWeek(dateStr)]}, ${dateStr}`;
+}
+
+function formatLocalTimeWithWeekday(localTime) {
+  if (!localTime || localTime.length < 10) return String(localTime || "N/A");
+  return `${WEEKDAY_SHORT[getDayOfWeek(localTime.slice(0, 10))]}, ${localTime}`;
+}
+
+function formatLeadTime(hours) {
+  if (!isFiniteNum(hours)) return "N/A";
+  const h = Number(hours);
+  if (h < 24) return `${Math.max(0, Math.round(h))}h`;
+  return `${(h / 24).toFixed(1)}d`;
+}
+
+function resolveHolidayMap(zone, rawHolidays, dates) {
+  if (rawHolidays && typeof rawHolidays === "object") {
+    return rawHolidays;
+  }
+  const map = {};
+  const z = (zone || "").toLowerCase();
+  const zFixed = FIXED_BALTIC_HOLIDAYS[z] || {};
+  for (const d of dates || []) {
+    const mmdd = d.slice(5, 10);
+    const name = zFixed[mmdd] || FIXED_BALTIC_HOLIDAYS.common[mmdd];
+    if (name) map[d] = name;
+  }
+  return map;
+}
+
+function buildArchivedDailyPredictions(historyDoc) {
+  const result = new Map();
+  const horizons = (historyDoc && historyDoc.horizons) || {};
+  const byHorizonDate = {};
+
+  for (const hKey of ARCHIVE_TABLE_PRIORITY) {
+    const hData = horizons[hKey];
+    const dateMap = new Map();
+    if (hData && Array.isArray(hData.hourly)) {
+      for (const row of hData.hourly) {
+        if (!isFiniteNum(row.predicted_ckwh) || !row.local_time) continue;
+        const d = row.local_time.slice(0, 10);
+        if (!dateMap.has(d)) dateMap.set(d, []);
+        dateMap.get(d).push(row);
+      }
+    }
+    byHorizonDate[hKey] = dateMap;
+  }
+
+  const allDates = new Set();
+  for (const hKey of ARCHIVE_TABLE_PRIORITY) {
+    for (const d of byHorizonDate[hKey].keys()) allDates.add(d);
+  }
+
+  for (const date of allDates) {
+    let chosenKey = null;
+    let chosenRows = null;
+    for (const hKey of ARCHIVE_TABLE_PRIORITY) {
+      const rows = byHorizonDate[hKey].get(date);
+      if (rows && rows.length >= 12) {
+        chosenKey = hKey;
+        chosenRows = rows;
+        break;
+      }
+    }
+    if (!chosenRows) {
+      for (const hKey of ARCHIVE_TABLE_PRIORITY) {
+        const rows = byHorizonDate[hKey].get(date);
+        if (rows && rows.length > 0) {
+          chosenKey = hKey;
+          chosenRows = rows;
+          break;
+        }
+      }
+    }
+    if (!chosenRows) continue;
+
+    const preds = chosenRows.map((r) => Number(r.predicted_ckwh));
+    const leads = chosenRows.map((r) => r.lead_hours).filter(isFiniteNum).map(Number);
+    result.set(date, {
+      predAvg: preds.reduce((s, v) => s + v, 0) / preds.length,
+      predMin: Math.min(...preds),
+      predMax: Math.max(...preds),
+      spikeHours: chosenRows.filter((r) => r.spike_risk).length,
+      leadHours: leads.length ? leads.reduce((s, v) => s + v, 0) / leads.length : null,
+      horizon: chosenKey,
+      hours: chosenRows.length,
+    });
+  }
+
+  return result;
+}
+
 function isFiniteNum(v) {
   return v !== null && v !== undefined && Number.isFinite(Number(v));
 }
@@ -133,7 +271,7 @@ function buildInteractiveChart(points, container, options = {}) {
 
   const width = 1080;
   const height = 310;
-  const pad = { top: 20, right: 20, bottom: 34, left: 52 };
+  const pad = { top: 20, right: 28, bottom: 34, left: 52 };
   const plotW = width - pad.left - pad.right;
   const plotH = height - pad.top - pad.bottom;
 
@@ -162,8 +300,40 @@ function buildInteractiveChart(points, container, options = {}) {
   const svg = el("svg", {
     class: "chart",
     viewBox: `0 0 ${width} ${height}`,
-    preserveAspectRatio: "none",
+    preserveAspectRatio: "xMidYMid meet",
   });
+
+  // Weekend & public holiday background shading (drawn behind gridlines & series)
+  const holidayMap = options.holidays || {};
+  let runStart = 0;
+  while (runStart < points.length) {
+    const runDate = points[runStart].local_time.slice(0, 10);
+    let runEnd = runStart;
+    while (runEnd + 1 < points.length && points[runEnd + 1].local_time.slice(0, 10) === runDate) {
+      runEnd++;
+    }
+    const isHoliday = Boolean(holidayMap[runDate]);
+    const isWeekend = isWeekendDate(runDate);
+    if (isHoliday || isWeekend) {
+      const x1 = xOf(runStart);
+      const x2 = runEnd + 1 < points.length ? xOf(runEnd + 1) : width - pad.right;
+      const rectW = Math.max(0, x2 - x1);
+      if (rectW > 0) {
+        el(
+          "rect",
+          {
+            x: x1.toFixed(2),
+            y: pad.top,
+            width: rectW.toFixed(2),
+            height: plotH,
+            fill: isHoliday ? "rgba(250, 204, 21, 0.10)" : "rgba(148, 163, 184, 0.08)",
+          },
+          svg
+        );
+      }
+    }
+    runStart = runEnd + 1;
+  }
 
   // Horizontal grid lines & integer Y ticks (zero-anchored unless negatives present)
   for (let v = yMin; v <= yMax; v += step) {
@@ -198,37 +368,54 @@ function buildInteractiveChart(points, container, options = {}) {
     label.textContent = String(v);
   }
 
-  // X midnight ticks
-  let uniqueDays = 0;
-  let prevDay = "";
-  for (const p of points) {
-    const d = p.local_time.slice(0, 10);
-    if (d !== prevDay) {
-      prevDay = d;
-      uniqueDays++;
-    }
-  }
-  const labelStride = uniqueDays > 20 ? 3 : uniqueDays > 10 ? 2 : 1;
-
-  let lastDate = "";
-  let dayIdx = 0;
+  // X midnight ticks aligned directly with their vertical grid lines
+  const midnightIndices = [];
   points.forEach((p, i) => {
-    const d = p.local_time.slice(0, 10);
-    if (d !== lastDate) {
-      lastDate = d;
-      const x = xOf(i);
+    if (p.local_time.slice(11) === "00:00") {
+      midnightIndices.push(i);
+    }
+  });
+
+  const labelStride =
+    midnightIndices.length > 20 ? 3 : midnightIndices.length > 10 ? 2 : 1;
+  let lastLabelX = -Infinity;
+
+  if (midnightIndices.length > 0) {
+    midnightIndices.forEach((ptIdx, k) => {
+      const d = points[ptIdx].local_time.slice(0, 10);
+      const x = xOf(ptIdx);
       el("line", { x1: x, y1: pad.top, x2: x, y2: height - pad.bottom, stroke: "#1b263d" }, svg);
-      if (dayIdx % labelStride === 0) {
+      if (k % labelStride === 0 && x - lastLabelX >= 42) {
         const lbl = el(
           "text",
-          { x: x + 3, y: height - 10, fill: "#94a3b8", "font-size": "11" },
+          {
+            x,
+            y: height - 10,
+            "text-anchor": "middle",
+            fill: "#94a3b8",
+            "font-size": "11",
+          },
           svg
         );
         lbl.textContent = d.slice(5);
+        lastLabelX = x;
       }
-      dayIdx++;
-    }
-  });
+    });
+  } else {
+    const x = pad.left;
+    const lbl = el(
+      "text",
+      {
+        x,
+        y: height - 10,
+        "text-anchor": "middle",
+        fill: "#94a3b8",
+        "font-size": "11",
+      },
+      svg
+    );
+    lbl.textContent = points[0].local_time.slice(5, 10);
+  }
 
   // Optional "Now" vertical reference marker
   if (isFiniteNum(options.nowMs)) {
@@ -472,13 +659,18 @@ function renderCurrentForecastCard(parent) {
     dayBuckets.get(h.local_date).push(h);
   }
 
+  const allLocalDates = Array.from(dayBuckets.keys()).sort((a, b) => a.localeCompare(b));
+  const holidayMap = resolveHolidayMap(state.zone, fc.holidays, allLocalDates);
+  const archivedDaily = buildArchivedDailyPredictions(state.history);
+  const genMs = Date.parse(fc.generated_at);
+
   const dailySummary = [];
-  for (const [date, rows] of Array.from(dayBuckets.entries()).sort((a, b) =>
-    a[0].localeCompare(b[0])
-  )) {
+  for (const date of allLocalDates) {
+    const rows = dayBuckets.get(date);
     const actualVals = rows.map((r) => r.actual_ckwh).filter(isFiniteNum).map(Number);
     const unpubRows = rows.filter((r) => !isFiniteNum(r.actual_ckwh));
-    const predVals = unpubRows.map((r) => r.predicted_ckwh).filter(isFiniteNum).map(Number);
+    const predRows = unpubRows.filter((r) => isFiniteNum(r.predicted_ckwh));
+    const predVals = predRows.map((r) => Number(r.predicted_ckwh));
     const spikeCount = unpubRows.filter((r) => r.spike_risk).length;
     const status =
       actualVals.length === rows.length && rows.length > 0
@@ -487,16 +679,43 @@ function renderCurrentForecastCard(parent) {
           ? "Partial"
           : "Forecast";
 
+    let predAvg = predVals.length ? predVals.reduce((s, v) => s + v, 0) / predVals.length : null;
+    let predMin = predVals.length ? Math.min(...predVals) : null;
+    let predMax = predVals.length ? Math.max(...predVals) : null;
+    let spikeHours = predVals.length ? spikeCount : null;
+    let leadHours = null;
+    let leadSource = null;
+
+    if (status === "Actual") {
+      const arch = archivedDaily.get(date);
+      if (arch) {
+        predAvg = arch.predAvg;
+        predMin = arch.predMin;
+        predMax = arch.predMax;
+        spikeHours = arch.spikeHours;
+        leadHours = arch.leadHours;
+        leadSource = arch.horizon;
+      }
+    } else if (predRows.length > 0 && Number.isFinite(genMs)) {
+      const leads = predRows.map((r) => Math.max(0, (r.timestamp_ms - genMs) / 3600000));
+      leadHours = leads.reduce((s, v) => s + v, 0) / leads.length;
+      leadSource = "live";
+    }
+
     dailySummary.push({
       date,
       hours: rows.length,
       actualCount: actualVals.length,
       status,
       actualAvg: actualVals.length ? actualVals.reduce((s, v) => s + v, 0) / actualVals.length : null,
-      predAvg: predVals.length ? predVals.reduce((s, v) => s + v, 0) / predVals.length : null,
-      predMin: predVals.length ? Math.min(...predVals) : null,
-      predMax: predVals.length ? Math.max(...predVals) : null,
-      spikeHours: spikeCount,
+      predAvg,
+      predMin,
+      predMax,
+      leadHours,
+      leadSource,
+      spikeHours,
+      holidayName: holidayMap[date] || null,
+      isWeekend: isWeekendDate(date),
     });
   }
 
@@ -544,6 +763,16 @@ function renderCurrentForecastCard(parent) {
       : tomorrowRow.status
     : "No data";
 
+  const hasWeekend = allLocalDates.some((d) => isWeekendDate(d) && !holidayMap[d]);
+  const hasHoliday = allLocalDates.some((d) => Boolean(holidayMap[d]));
+  const shadingLegend =
+    (hasWeekend
+      ? '<span class="legend-item"><span class="swatch-weekend"></span>Weekend</span>'
+      : "") +
+    (hasHoliday
+      ? '<span class="legend-item"><span class="swatch-holiday"></span>Holiday</span>'
+      : "");
+
   const card = document.createElement("section");
   card.className = "zone-card";
   card.innerHTML = `
@@ -590,6 +819,7 @@ function renderCurrentForecastCard(parent) {
       <span class="legend-item"><span class="swatch-dashed"></span>Predicted (Unscaled)</span>
       <span class="legend-item"><span class="swatch-dot"></span>Spike-risk hour</span>
       <span class="legend-item"><span class="swatch-now"></span>Now</span>
+      ${shadingLegend}
     </div>
     <div class="chart-wrap" id="chart-current"></div>
     <div class="table-wrap">
@@ -602,6 +832,7 @@ function renderCurrentForecastCard(parent) {
             <th>Predicted Avg</th>
             <th>Pred Min</th>
             <th>Pred Max</th>
+            <th>Lead Time</th>
             <th>Spike Hrs</th>
           </tr>
         </thead>
@@ -619,13 +850,18 @@ function renderCurrentForecastCard(parent) {
 
   buildInteractiveChart(chartPoints, card.querySelector("#chart-current"), {
     nowMs,
+    holidays: holidayMap,
     renderTooltip: (h) => {
+      const hName = holidayMap[h.local_date];
+      const headerText = hName
+        ? `${formatLocalTimeWithWeekday(h.local_time)} · ${hName}`
+        : formatLocalTimeWithWeekday(h.local_time);
       const priceLines = isFiniteNum(h.actual_ckwh)
         ? `<div>Actual: <strong>${fmt(h.actual_ckwh, 2, " c/kWh")}</strong></div>`
         : `<div>Predicted: <strong>${fmt(h.predicted_ckwh, 2, " c/kWh")}</strong></div>` +
           `<div>Unscaled: ${fmt(h.predicted_unscaled_ckwh, 2, " c/kWh")}</div>`;
       return (
-        `<div><strong>${esc(h.local_time)}</strong></div>` +
+        `<div><strong>${esc(headerText)}</strong></div>` +
         priceLines +
         `<div>Wind: ${fmt(h.baltic_wind_mw, 0, " MW")} | Hydro: ${fmt(h.hydro_lv_mw, 0, " MW")}</div>`
       );
@@ -635,15 +871,30 @@ function renderCurrentForecastCard(parent) {
   const tbody = card.querySelector("#tbody-current");
   for (const d of dailySummary) {
     const tr = document.createElement("tr");
+    if (d.holidayName) tr.className = "row-holiday";
+    else if (d.isWeekend) tr.className = "row-weekend";
+
     const statusCls = d.status.toLowerCase();
+    const dateTitle = d.holidayName ? ` title="${esc(d.holidayName)}"` : "";
+    let leadTitle = "";
+    if (isFiniteNum(d.leadHours)) {
+      const desc =
+        d.leadSource === "live"
+          ? `Current forecast run (avg ${Number(d.leadHours).toFixed(1)}h ahead)`
+          : `Archived ${d.leadSource} prediction (avg ${Number(d.leadHours).toFixed(1)}h ahead)`;
+      leadTitle = ` title="${esc(desc)}"`;
+    }
+    const spikeCell = d.spikeHours === null ? "N/A" : String(d.spikeHours);
+
     tr.innerHTML = `
-      <td>${esc(d.date)}</td>
+      <td${dateTitle}>${esc(formatDateWithWeekday(d.date))}</td>
       <td><span class="status-badge ${statusCls}">${esc(d.status)}</span></td>
       <td>${fmt(d.actualAvg)}</td>
       <td>${fmt(d.predAvg)}</td>
       <td>${fmt(d.predMin)}</td>
       <td>${fmt(d.predMax)}</td>
-      <td>${d.spikeHours}</td>
+      <td${leadTitle}>${esc(formatLeadTime(d.leadHours))}</td>
+      <td>${spikeCell}</td>
     `;
     tbody.appendChild(tr);
   }
@@ -702,8 +953,24 @@ function renderHistoryCard(parent) {
     })
     .join("");
 
+  const histHourly = (hData && hData.hourly) || [];
+  const histDates = Array.from(
+    new Set(histHourly.map((h) => (h.local_time ? h.local_time.slice(0, 10) : "")).filter(Boolean))
+  );
+  const histHolidays = resolveHolidayMap(state.zone, hist.holidays, histDates);
+
   let bodyHtml = "";
   if (evaluated > 0) {
+    const hasHistWeekend = histDates.some((d) => isWeekendDate(d) && !histHolidays[d]);
+    const hasHistHoliday = histDates.some((d) => Boolean(histHolidays[d]));
+    const histShadingLegend =
+      (hasHistWeekend
+        ? '<span class="legend-item"><span class="swatch-weekend"></span>Weekend</span>'
+        : "") +
+      (hasHistHoliday
+        ? '<span class="legend-item"><span class="swatch-holiday"></span>Holiday</span>'
+        : "");
+
     bodyHtml = `
       <div class="metrics-grid">
         <div class="metric-box">
@@ -740,6 +1007,7 @@ function renderHistoryCard(parent) {
         </span>
         <span class="legend-item"><span class="swatch-dashed"></span>Predicted (Unscaled)</span>
         <span class="legend-item"><span class="swatch-dot"></span>Spike-risk hour</span>
+        ${histShadingLegend}
       </div>
       <div class="chart-wrap" id="chart-history"></div>
       <div class="table-wrap">
@@ -806,13 +1074,19 @@ function renderHistoryCard(parent) {
   });
 
   if (evaluated > 0) {
-    buildInteractiveChart(hData.hourly || [], card.querySelector("#chart-history"), {
+    buildInteractiveChart(histHourly, card.querySelector("#chart-history"), {
+      holidays: histHolidays,
       renderTooltip: (h) => {
+        const localDate = h.local_time ? h.local_time.slice(0, 10) : "";
+        const hName = histHolidays[localDate];
+        const headerText = hName
+          ? `${formatLocalTimeWithWeekday(h.local_time)} · ${hName}`
+          : formatLocalTimeWithWeekday(h.local_time);
         const issuedText = h.issued_at
           ? `${formatUtcShort(h.issued_at)} (${fmt(h.lead_hours, 1, "h")} ahead)`
           : "No archived forecast";
         return (
-          `<div><strong>${esc(h.local_time)}</strong></div>` +
+          `<div><strong>${esc(headerText)}</strong></div>` +
           `<div>Issued: ${esc(issuedText)}</div>` +
           `<div>Actual: <strong>${fmt(h.actual_ckwh, 2, " c/kWh")}</strong></div>` +
           `<div>Predicted: <strong>${fmt(h.predicted_ckwh, 2, " c/kWh")}</strong></div>` +
@@ -826,13 +1100,18 @@ function renderHistoryCard(parent) {
     const tbody = card.querySelector("#tbody-history");
     for (const d of hData.daily || []) {
       const tr = document.createElement("tr");
+      const hName = histHolidays[d.date];
+      if (hName) tr.className = "row-holiday";
+      else if (isWeekendDate(d.date)) tr.className = "row-weekend";
+
       let cls = "near";
       if (isFiniteNum(d.error_avg_ckwh)) {
         if (Number(d.error_avg_ckwh) > 1.5) cls = "pos";
         else if (Number(d.error_avg_ckwh) < -1.5) cls = "neg";
       }
+      const dateTitle = hName ? ` title="${esc(hName)}"` : "";
       tr.innerHTML = `
-        <td>${esc(d.date)}</td>
+        <td${dateTitle}>${esc(formatDateWithWeekday(d.date))}</td>
         <td>${fmt(d.actual_avg_ckwh)}</td>
         <td>${fmt(d.predicted_avg_ckwh)}</td>
         <td class="${cls}">${fmtSigned(d.error_avg_ckwh)}</td>
