@@ -47,6 +47,28 @@ def test_energy_charts_generation_handles_missing_types_and_resamples(monkeypatc
     assert pd.isna(df.loc[0, "fi_nuclear_mw"])
 
 
+def test_energy_charts_skips_90d_fallback_for_short_windows(monkeypatch):
+    calls: list[tuple[str, str, str]] = []
+
+    def failing_get_json(session, url, *, params=None, **kwargs):
+        calls.append((params["country"], params["start"], params["end"]))
+        raise requests.HTTPError("503 Service Unavailable")
+
+    monkeypatch.setattr(generation, "get_json", failing_get_json)
+    monkeypatch.setattr(generation.time, "sleep", lambda _: None)
+
+    # Short 7-day window: try once per country (4 calls), skipping redundant 90d fallback
+    df_short = generation.fetch_generation("2026-10-01", "2026-10-08")
+    assert df_short.empty
+    assert len(calls) == 4
+
+    # Long 120-day window: should attempt 1 full chunk + 2 sub-chunks (90d + 30d) per country = 12
+    calls.clear()
+    df_long = generation.fetch_generation("2026-06-01", "2026-09-28")
+    assert df_long.empty
+    assert len(calls) == 12
+
+
 def test_jao_pre_launch_clamping_and_zero_glitch_ffill(monkeypatch):
     called_params = []
 

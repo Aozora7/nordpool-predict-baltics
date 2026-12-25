@@ -99,6 +99,15 @@ def fetch_generation(
                 if df_c is not None and not df_c.empty:
                     country_frames[country].append(df_c)
             except Exception as exc:
+                if (c_end - cur).days < 90:
+                    logger.warning(
+                        "Energy-Charts chunk failed for %s (%s..%s): %s",
+                        country,
+                        cur,
+                        c_end,
+                        exc,
+                    )
+                    continue
                 logger.warning(
                     "Energy-Charts 365d chunk failed for %s (%s..%s): %s; retrying 90d sub-chunks",
                     country,
