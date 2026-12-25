@@ -74,20 +74,21 @@ Guidance and preserved context for agents working in `nordpool-predict-baltics`.
     - `7d`: target `168h` (window `144–192h`)
     - These wide windows prevent midnight/DST gaps (e.g., the `01:15 UTC` run covers `00:00 UTC` +7 days at `166.75h` lead time, and EET/EEST pre-publication `1d` lead times span ~13.75–37.75h).
 
-## 5. ML Benchmark Findings (Multi-Regime Ablations)
+## 5. ML Benchmark Findings (Multi-Regime Ablations & Live Audit)
 
-Validated across 8 challenging historical regimes (Jan 2024 cold snap, Jun 2025 negative solar prices, Oct 2025 100 c/kWh spikes, Nov 2025 volatility, Jan 2026 winter cold snap, Mar 2026 Daugava hydro surge, Nov 2026 decoupling, Dec 2026 recent) and a 12-window × 3-zone (6,048 out-of-sample zone-hours) benchmark:
+Validated across 8 challenging historical regimes (Jan 2024 cold snap, Jun 2025 negative solar prices, Oct 2025 100 c/kWh spikes, Nov 2025 volatility, Jan 2026 winter cold snap, Mar 2026 Daugava hydro surge, Nov 2026 decoupling, Dec 2026 recent), a 15-window × 3-zone (7,557 out-of-sample zone-hours) benchmark, and the first week of live archived forecasts (Dec 19–25, 2026):
 
 - **Keep:**
     - Local `Europe/Riga` time encodings (`hour_local`, `hour_local_sin/cos`, `dow_local_sin/cos`, `is_weekend`) to prevent 1-hour DST peak shifts.
     - Baltic/Nordic HDD, regional weather aggregates, strictly causal 24h/72h rolling persistence, `solar_ramp_3h`, and `dunkelflaute_idx` / `regional_dunkelflaute_idx` (`add_generation_derived_features`).
-    - 50/50 `PseudoHuber(huber_slope=3.0)` + `SquaredError` XGBoost ensemble (`learning_rate=0.025`, `n_estimators=min(1800, max(300, train_rows))`). Pure MSE was distorted by 100+ c/kWh spikes, and random-split early stopping over-selected ~4,000 trees due to adjacent correlated hours.
-    - Trailing 365-day wind quantiles + `p60` price gate + `>=12h` full-day guard in `scaler.py` (Baltic wind capacity more than doubled from 2023 to 2026), and `price_count >= 12` guard in `volatility_model.py`.
+    - 50/50 `PseudoHuber(huber_slope=3.0)` + `SquaredError` XGBoost ensemble (`learning_rate=0.025`, `n_estimators=min(1800, max(300, train_rows))`). Confirmed as exact MAE optimum across the 15-window sweep (`3.9546` vs `4.0112` Huber-only and `3.9950` L2-only). Pure MSE was distorted by 100+ c/kWh spikes, and random-split early stopping over-selected ~4,000 trees due to adjacent correlated hours.
+    - Volatility-gated spike scaler (`VOLATILITY_GATE_THRESHOLD = 0.15`, `MAX_WIND_MULTIPLIER = 1.05`) combined with trailing 365-day wind quantiles, `p60` price gate, and `>=12h` full-day guard in `scaler.py`, plus `price_count >= 12` guard in `volatility_model.py`.
+        - *Why (`2026-12-25` live audit):* Stage 2 `volatile_likelihood` is well-calibrated out-of-sample (`ROC-AUC = 0.651` over 724 days in 2025–2026), but the original ungated `1.20x` scaler ignored it and fired on calm winter/holiday days (`p60 ≈ 10.2 c/kWh`), hurting 15-window MAE (`3.9546 → 3.9815`, 47.8% hit rate) and live 1d MAE (`+0.24` to `+0.32 c/kWh` across all 3 zones). Gating on `volatile_likelihood >= 0.15` and moderating to `1.05x` lifts the spike-row hit rate to `66.3%`, beats the ungated scaler on 15-window MAE (`3.9546`) and RMSE (`8.4448`), and removes calm-week/Christmas false positives.
 - **Avoid re-introducing without broad 3-zone seasonal validation (previously regressed):**
     - Additive out-of-sample bias/level shifting (did not generalize across mean-reverting windows).
-    - Rolling 180-day `p99` wind capacity-proxy load-factor normalization and extra Stage 1 wind/hydro features (worsened 12-window MAE: wind `164.6 → 170.2 MW`, hydro `93.1 → 95.8 MW`).
+    - Rolling 180-day `p99` wind capacity-proxy load-factor normalization and extra Stage 1 wind/hydro features (worsened 12-window MAE: wind `164.6 → 170.2 MW`, hydro `93.1 → 95.8 MW`). Note: single-week Stage 1 hydro under-prediction (e.g., Dec 20–23, 2026 thaw dispatch) averages out to near-zero bias (`-6.2 MW`) over a 13-window 2025–2026 seasonal check.
     - Raw time-decay sample weights on wind (degraded 2025–2026 MAE).
-- **Known structural edge case:** Sharp `LT`-only upward price decoupling (e.g., `2026-12-04` when `LT` spiked to `70.84` c/kWh while `LV` peaked at `28.32`) is not represented in Nordic JAO capacities (`FI→EE`, `SE4→LT`) because Polish/Lithuanian links such as LitPol Link are outside that dataset.
+- **Known structural edge case:** Sharp `LT`-only upward price decoupling (e.g., `2026-12-04` when `LT` spiked to `70.84` c/kWh while `LV` peaked at `28.32`) and intra-Baltic `EE`–`LV`–`LT` spreads (e.g., `2026-12-20..21`) are not represented in Nordic JAO capacities (`FI→EE`, `SE4→LT`) because Polish/Lithuanian links such as LitPol Link and intra-Baltic limits are outside that dataset.
 
 ## 6. External API Quirks & CI/CD Rules
 
@@ -99,7 +100,7 @@ Validated across 8 challenging historical regimes (Jan 2024 cold snap, Jun 2025 
     - Retry only `408, 429, 500, 502, 503, 504` and honor `Retry-After`. Fast-fail deterministic non-retryable `4xx` responses.
     - Occasional `429`s during a full 4-year backfill are expected and recover automatically; regular 7-day incremental runs hit zero `429`s.
 - **Energy-Charts (`sources/generation.py`):**
-    - Fetch in 365-day chunks (falling back to 90-day sub-chunks on failure) to minimize `429` rate limits.
+    - Fetch in 365-day chunks (falling back to 90-day sub-chunks only when the failed chunk spans `>= 90` days) to minimize `429` rate limits and avoid doubling retries on short incremental windows during `503` outages (seen Dec 24, 2026; Stage 1 wind/hydro and `fi_nuclear_mw` forward-fill handle outages gracefully).
 - **GitHub Actions runtime & versions:**
     - Keep actions on Node 24–compatible versions: `actions/checkout@v6`, `astral-sh/setup-uv@v10.4.2` (explicitly pinned — `setup-uv` v8+ stopped moving floating major tags), `actions/upload-pages-artifact@v5`, `actions/deploy-pages@v4`.
 - **Schedule & backfill safety (`update-predictions.yml`):**
