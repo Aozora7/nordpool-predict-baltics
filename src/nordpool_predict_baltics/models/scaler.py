@@ -9,10 +9,11 @@ from nordpool_predict_baltics.config import ZONE_TIMEZONES
 
 DAILY_PRICE_RANK_THRESHOLD = 0.75
 MIN_WIND_MULTIPLIER = 1.0
-MAX_WIND_MULTIPLIER = 1.20
+MAX_WIND_MULTIPLIER = 1.05
 MIN_LOCAL_DAY_HOURS = 12
 WIND_LOOKBACK_DAYS = 365
 PRICE_GATE_QUANTILE = 0.60
+VOLATILITY_GATE_THRESHOLD = 0.15
 
 
 def apply_spike_risk_scaler(
@@ -22,7 +23,7 @@ def apply_spike_risk_scaler(
     *,
     now_utc: pd.Timestamp | None = None,
 ) -> pd.DataFrame:
-    """Scale future top-25% daily peak hours when wind is low and predicted price is elevated."""
+    """Scale future top-25% peak hours on volatile low-wind days when price is elevated."""
     out = df_window.copy()
     tz = ZoneInfo(ZONE_TIMEZONES[zone])
 
@@ -80,6 +81,11 @@ def apply_spike_risk_scaler(
     is_peak_hour = daily_rank >= DAILY_PRICE_RANK_THRESHOLD
     wind_vals = out["baltic_wind_mw"].astype(float)
     is_low_wind = wind_vals < wind_max_mw
+    if "volatile_likelihood" in out.columns:
+        vol_vals = pd.to_numeric(out["volatile_likelihood"], errors="coerce").fillna(0.0)
+        is_volatile_day = vol_vals >= VOLATILITY_GATE_THRESHOLD
+    else:
+        is_volatile_day = pd.Series(True, index=out.index, dtype="bool")
 
     spike_mask = (
         is_future
@@ -88,6 +94,7 @@ def apply_spike_risk_scaler(
         & is_full_enough_day
         & is_peak_hour
         & is_low_wind
+        & is_volatile_day
     )
 
     denom = max(wind_max_mw - wind_min_mw, 1e-6)

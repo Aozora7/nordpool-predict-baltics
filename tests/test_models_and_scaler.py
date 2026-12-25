@@ -117,11 +117,53 @@ def test_scaler_never_scales_past_or_negative_prices():
     # Negative future price must never be scaled
     assert bool(res.loc[23, "spike_risk"]) is False
 
-    # Hour 18 is future, top 25% of day, positive, low wind -> scaled by ~1.20
+    # Hour 18 is future, top 25% of day, positive, low wind -> scaled by ~1.05
     assert bool(res.loc[18, "spike_risk"]) is True
     assert res.loc[18, "predicted_scaled_ckwh"] > 25.0
-    assert res.loc[18, "predicted_scaled_ckwh"] <= 25.0 * 1.2001
+    assert res.loc[18, "predicted_scaled_ckwh"] <= 25.0 * 1.0501
     assert res.loc[18, "predicted_ckwh"] == res.loc[18, "predicted_scaled_ckwh"]
+
+
+def test_scaler_volatility_gate_blocks_calm_days():
+    now_utc = pd.Timestamp("2026-10-10T00:00:00Z")
+    ts = pd.date_range("2026-10-10T00:00:00Z", periods=24, freq="h", tz="UTC")
+    df_history = pd.DataFrame(
+        {
+            "timestamp": pd.date_range("2026-06-01T00:00:00Z", periods=200, freq="h", tz="UTC"),
+            "baltic_wind_mw": np.linspace(100.0, 1000.0, 200),
+            "price_lv": np.linspace(0.0, 20.0, 200),
+        }
+    )
+
+    preds = np.full(24, 5.0)
+    preds[18] = 25.0
+    base_win = pd.DataFrame(
+        {
+            "timestamp": ts,
+            "baltic_wind_mw": np.full(24, 50.0),
+            "predicted_unscaled_ckwh": preds,
+        }
+    )
+
+    # Calm day (volatile_likelihood below 0.15) or missing NaN must not trigger scaling
+    calm_win = base_win.copy()
+    calm_win["volatile_likelihood"] = 0.05
+    res_calm = apply_spike_risk_scaler(calm_win, df_history, "lv", now_utc=now_utc)
+    assert int(res_calm["spike_risk"].sum()) == 0
+    assert res_calm["predicted_scaled_ckwh"].isna().all()
+
+    nan_win = base_win.copy()
+    nan_win["volatile_likelihood"] = np.nan
+    res_nan = apply_spike_risk_scaler(nan_win, df_history, "lv", now_utc=now_utc)
+    assert int(res_nan["spike_risk"].sum()) == 0
+
+    # Volatile day (volatile_likelihood >= 0.15) scales hour 18 up to 1.05x
+    vol_win = base_win.copy()
+    vol_win["volatile_likelihood"] = 0.25
+    res_vol = apply_spike_risk_scaler(vol_win, df_history, "lv", now_utc=now_utc)
+    assert bool(res_vol.loc[18, "spike_risk"]) is True
+    assert res_vol.loc[18, "predicted_scaled_ckwh"] == 26.25
+    assert res_vol.loc[18, "predicted_ckwh"] == 26.25
 
 
 def test_scaler_guards_partial_days_price_gate_and_trailing_wind():
