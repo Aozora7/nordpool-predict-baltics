@@ -1,0 +1,81 @@
+{
+  "generated_at": "2026-12-26T07:16:03Z",
+  "unit": "c/kWh",
+  "vat_included": false,
+  "resolution": "1h",
+  "zones": [
+    "LV",
+    "EE",
+    "LT"
+  ],
+  "files": {
+    "lv": {
+      "forecast": "lv/forecast.json",
+      "prediction": "lv/prediction.json",
+      "prediction_scaled": "lv/prediction_scaled.json",
+      "averages": "lv/averages.json",
+      "history": "lv/history.json"
+    },
+    "ee": {
+      "forecast": "ee/forecast.json",
+      "prediction": "ee/prediction.json",
+      "prediction_scaled": "ee/prediction_scaled.json",
+      "averages": "ee/averages.json",
+      "history": "ee/history.json"
+    },
+    "lt": {
+      "forecast": "lt/forecast.json",
+      "prediction": "lt/prediction.json",
+      "prediction_scaled": "lt/prediction_scaled.json",
+      "averages": "lt/averages.json",
+      "history": "lt/history.json"
+    }
+  },
+  "model_metrics": {
+    "shared": {
+      "wind": {
+        "mae_mw": 220.655,
+        "r2": 0.7733,
+        "best_iteration": 420.0,
+        "train_rows": 34862.0,
+        "filled_rows": 250.0
+      },
+      "hydro": {
+        "mae_mw": 101.515,
+        "r2": 0.4234,
+        "best_iteration": 85.0,
+        "train_rows": 34862.0,
+        "filled_rows": 250.0
+      }
+    },
+    "zones": {
+      "lv": {
+        "holdout_30d_mae_ckwh": 3.582,
+        "holdout_30d_rmse_ckwh": 4.413,
+        "holdout_30d_r2": 0.3522,
+        "random_10pct_mae_ckwh": 1.8146,
+        "random_10pct_r2": 0.8277,
+        "best_iteration": 1800.0,
+        "train_rows": 34943.0
+      },
+      "ee": {
+        "holdout_30d_mae_ckwh": 3.8181,
+        "holdout_30d_rmse_ckwh": 4.7119,
+        "holdout_30d_r2": 0.2902,
+        "random_10pct_mae_ckwh": 1.8299,
+        "random_10pct_r2": 0.8265,
+        "best_iteration": 1800.0,
+        "train_rows": 34943.0
+      },
+      "lt": {
+        "holdout_30d_mae_ckwh": 5.979,
+        "holdout_30d_rmse_ckwh": 8.513,
+        "holdout_30d_r2": 0.2395,
+        "random_10pct_mae_ckwh": 1.8098,
+        "random_10pct_r2": 0.831,
+        "best_iteration": 1800.0,
+        "train_rows": 34943.0
+      }
+    }
+  }
+}
