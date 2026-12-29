@@ -68,6 +68,9 @@ const state = {
   history: null,
   horizon: null,
   manualHorizon: false,
+  historyPreset: "7d",
+  historyDateStart: null,
+  historyDateEnd: null,
   loadToken: 0,
 };
 
@@ -147,6 +150,177 @@ function addDaysIso(dateStr, days) {
   const [y, m, d] = dateStr.split("-").map(Number);
   const dt = new Date(Date.UTC(y, m - 1, d + days));
   return dt.toISOString().slice(0, 10);
+}
+
+function getTzOffsetMinutes(utcMs, timeZone) {
+  try {
+    const parts = new Intl.DateTimeFormat("en-US", {
+      timeZone,
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit",
+      hour: "2-digit",
+      minute: "2-digit",
+      hourCycle: "h23",
+    }).formatToParts(new Date(utcMs));
+    const map = {};
+    for (const p of parts) {
+      if (p.type !== "literal") map[p.type] = Number(p.value);
+    }
+    const localAsUtc = Date.UTC(map.year, map.month - 1, map.day, map.hour, map.minute);
+    return Math.round((localAsUtc - utcMs) / 60000);
+  } catch {
+    return 0;
+  }
+}
+
+function getLocalDayExpectedHours(dateStr, timeZone) {
+  const [y, m, d] = dateStr.split("-").map(Number);
+  const currUtc = Date.UTC(y, m - 1, d, 0, 0);
+  const nextUtc = Date.UTC(y, m - 1, d + 1, 0, 0);
+  const offCurr = getTzOffsetMinutes(currUtc, timeZone);
+  const offNext = getTzOffsetMinutes(nextUtc, timeZone);
+  return Math.round(24 - (offNext - offCurr) / 60);
+}
+
+function computeHistoryDateMeta(hourly, timeZone) {
+  const dateSet = new Set();
+  const actualHoursByDate = new Map();
+  for (const h of hourly || []) {
+    if (!h.local_time) continue;
+    const d = h.local_time.slice(0, 10);
+    dateSet.add(d);
+    if (isFiniteNum(h.actual_ckwh)) {
+      actualHoursByDate.set(d, (actualHoursByDate.get(d) || 0) + 1);
+    }
+  }
+  const allDates = Array.from(dateSet).sort((a, b) => a.localeCompare(b));
+  if (!allDates.length) {
+    return { allDates: [], minDate: null, maxDate: null, lastFullDate: null };
+  }
+  let lastFullDate = null;
+  for (const d of allDates) {
+    const expected = getLocalDayExpectedHours(d, timeZone);
+    if ((actualHoursByDate.get(d) || 0) >= expected) {
+      lastFullDate = d;
+    }
+  }
+  return {
+    allDates,
+    minDate: allDates[0],
+    maxDate: allDates[allDates.length - 1],
+    lastFullDate: lastFullDate || allDates[allDates.length - 1],
+  };
+}
+
+function resolveHistoryDateRange(meta) {
+  if (!meta.minDate || !meta.maxDate) {
+    return { start: null, end: null };
+  }
+  const presetDaysRange = (days) => {
+    const end = meta.lastFullDate || meta.maxDate;
+    const rawStart = addDaysIso(end, -(days - 1));
+    const start = rawStart < meta.minDate ? meta.minDate : rawStart;
+    return { start, end };
+  };
+
+  if (state.historyPreset === "7d") return presetDaysRange(7);
+  if (state.historyPreset === "14d") return presetDaysRange(14);
+  if (state.historyPreset === "all") return { start: meta.minDate, end: meta.maxDate };
+
+  let s = state.historyDateStart;
+  let e = state.historyDateEnd;
+  if (!s || !e || e < meta.minDate || s > meta.maxDate) {
+    state.historyPreset = "7d";
+    return presetDaysRange(7);
+  }
+  if (s < meta.minDate) s = meta.minDate;
+  if (e > meta.maxDate) e = meta.maxDate;
+  if (s > e) e = s;
+  return { start: s, end: e };
+}
+
+function computeHistoryMetrics(hourlyRows, dailyRows) {
+  const valid = [];
+  for (const h of hourlyRows || []) {
+    if (isFiniteNum(h.actual_ckwh) && isFiniteNum(h.predicted_ckwh)) {
+      valid.push({
+        actual: Number(h.actual_ckwh),
+        pred: Number(h.predicted_ckwh),
+        lead: isFiniteNum(h.lead_hours) ? Number(h.lead_hours) : null,
+      });
+    }
+  }
+  const n = valid.length;
+  if (n === 0) {
+    return {
+      evaluated_hours: 0,
+      mae_ckwh: null,
+      rmse_ckwh: null,
+      bias_ckwh: null,
+      r2: null,
+      daily_avg_mae_ckwh: null,
+      avg_lead_hours: null,
+    };
+  }
+
+  let sumAbs = 0;
+  let sumSq = 0;
+  let sumDiff = 0;
+  let sumAct = 0;
+  let leadSum = 0;
+  let leadCount = 0;
+
+  for (const r of valid) {
+    const diff = r.pred - r.actual;
+    sumAbs += Math.abs(diff);
+    sumSq += diff * diff;
+    sumDiff += diff;
+    sumAct += r.actual;
+    if (r.lead !== null) {
+      leadSum += r.lead;
+      leadCount++;
+    }
+  }
+
+  let r2 = null;
+  if (n >= 2) {
+    const meanAct = sumAct / n;
+    let ssTot = 0;
+    for (const r of valid) {
+      const d = r.actual - meanAct;
+      ssTot += d * d;
+    }
+    if (ssTot > 0) {
+      r2 = 1 - sumSq / ssTot;
+    }
+  }
+
+  const fullDayDiffs = [];
+  const allDayDiffs = [];
+  for (const d of dailyRows || []) {
+    if (isFiniteNum(d.error_avg_ckwh)) {
+      const absErr = Math.abs(Number(d.error_avg_ckwh));
+      allDayDiffs.push(absErr);
+      if (Number(d.hours || 0) >= 12) {
+        fullDayDiffs.push(absErr);
+      }
+    }
+  }
+  const dailyDiffs = fullDayDiffs.length ? fullDayDiffs : allDayDiffs;
+  const dailyAvgMae = dailyDiffs.length
+    ? dailyDiffs.reduce((s, v) => s + v, 0) / dailyDiffs.length
+    : null;
+
+  return {
+    evaluated_hours: n,
+    mae_ckwh: sumAbs / n,
+    rmse_ckwh: Math.sqrt(sumSq / n),
+    bias_ckwh: sumDiff / n,
+    r2,
+    daily_avg_mae_ckwh: dailyAvgMae,
+    avg_lead_hours: leadCount ? leadSum / leadCount : null,
+  };
 }
 
 function getDayOfWeek(dateStr) {
@@ -1051,92 +1225,166 @@ function renderHistoryCard(parent) {
   const pillsHtml = HORIZON_ORDER.filter((k) => hist.horizons[k])
     .map((k) => {
       const spec = hist.horizons[k];
-      const ready = spec.metrics && spec.metrics.evaluated_hours > 0;
       const activeCls = k === activeKey ? " active" : "";
-      const dotCls = ready ? " ready" : "";
       return `
         <button type="button" class="pill-btn${activeCls}" data-horizon="${esc(k)}">
-          <span class="pill-dot${dotCls}"></span>${esc(spec.label || k)}
+          ${esc(spec.label || k)}
         </button>
       `;
     })
     .join("");
 
+  const tz = hist.timezone || ZONE_FALLBACK_TZ[state.zone];
   const histHourly = (hData && hData.hourly) || [];
+  const histDaily = (hData && hData.daily) || [];
+  const dateMeta = computeHistoryDateMeta(histHourly, tz);
+  const dateRange = resolveHistoryDateRange(dateMeta);
+  state.historyDateStart = dateRange.start;
+  state.historyDateEnd = dateRange.end;
+
+  const filteredHourly =
+    dateRange.start && dateRange.end
+      ? histHourly.filter((h) => {
+          if (!h.local_time) return false;
+          const d = h.local_time.slice(0, 10);
+          return d >= dateRange.start && d <= dateRange.end;
+        })
+      : histHourly;
+  const filteredDaily =
+    dateRange.start && dateRange.end
+      ? histDaily.filter((d) => d.date >= dateRange.start && d.date <= dateRange.end)
+      : histDaily;
+  const filteredMetrics = computeHistoryMetrics(filteredHourly, filteredDaily);
+  const filteredEvaluated = Number(filteredMetrics.evaluated_hours || 0);
+
   const histDates = Array.from(
-    new Set(histHourly.map((h) => (h.local_time ? h.local_time.slice(0, 10) : "")).filter(Boolean))
+    new Set(
+      filteredHourly.map((h) => (h.local_time ? h.local_time.slice(0, 10) : "")).filter(Boolean)
+    )
   );
   const histHolidays = resolveHolidayMap(state.zone, hist.holidays, histDates);
 
   let bodyHtml = "";
   if (evaluated > 0) {
-    const hasHistWeekend = histDates.some((d) => isWeekendDate(d) && !histHolidays[d]);
-    const hasHistHoliday = histDates.some((d) => Boolean(histHolidays[d]));
-    const histShadingLegend =
-      (hasHistWeekend
-        ? '<span class="legend-item"><span class="swatch-weekend"></span>Weekend</span>'
-        : "") +
-      (hasHistHoliday
-        ? '<span class="legend-item"><span class="swatch-holiday"></span>Holiday</span>'
-        : "");
+    const presetSpecs = [
+      { key: "7d", label: "7d" },
+      { key: "14d", label: "14d" },
+      { key: "all", label: "All" },
+    ];
+    const presetPillsHtml = presetSpecs
+      .map((p) => {
+        const activeCls = state.historyPreset === p.key ? " active" : "";
+        return `<button type="button" class="pill-btn${activeCls}" data-range-preset="${p.key}">${p.label}</button>`;
+      })
+      .join("");
 
-    bodyHtml = `
-      <div class="metrics-grid">
-        <div class="metric-box">
-          <div class="metric-label">Hourly MAE</div>
-          <div class="metric-value">${fmt(m.mae_ckwh, 2, " c/kWh")}</div>
+    const filtersHtml = `
+      <div class="history-filters" aria-label="Past predictions date filter">
+        <div class="pill-group history-presets" id="history-presets">
+          ${presetPillsHtml}
         </div>
-        <div class="metric-box">
-          <div class="metric-label">Hourly RMSE</div>
-          <div class="metric-value">${fmt(m.rmse_ckwh, 2, " c/kWh")}</div>
+        <div class="date-range-group">
+          <input
+            type="date"
+            class="date-input"
+            id="history-date-start"
+            value="${esc(dateRange.start || "")}"
+            min="${esc(dateMeta.minDate || "")}"
+            max="${esc(dateMeta.maxDate || "")}"
+            aria-label="Start date"
+          />
+          <span class="date-sep" aria-hidden="true">&ndash;</span>
+          <input
+            type="date"
+            class="date-input"
+            id="history-date-end"
+            value="${esc(dateRange.end || "")}"
+            min="${esc(dateMeta.minDate || "")}"
+            max="${esc(dateMeta.maxDate || "")}"
+            aria-label="End date"
+          />
         </div>
-        <div class="metric-box">
-          <div class="metric-label">Daily Avg MAE</div>
-          <div class="metric-value">${fmt(m.daily_avg_mae_ckwh, 2, " c/kWh")}</div>
-        </div>
-        <div class="metric-box">
-          <div class="metric-label">Bias (Pred-Act)</div>
-          <div class="metric-value">${fmtSigned(m.bias_ckwh, 2, " c/kWh")}</div>
-        </div>
-        <div class="metric-box">
-          <div class="metric-label">Hourly R²</div>
-          <div class="metric-value">${fmt(m.r2, 3)}</div>
-        </div>
-        <div class="metric-box">
-          <div class="metric-label">Avg Lead Time</div>
-          <div class="metric-value">${fmt(m.avg_lead_hours, 1, " h")}</div>
-        </div>
-      </div>
-      <div class="legend">
-        <span class="legend-item">
-          <span class="swatch" style="background:var(--actual)"></span>Actual (Nord Pool / Elering)
-        </span>
-        <span class="legend-item">
-          <span class="swatch" style="background:var(--pred)"></span>Archived Prediction (${esc(hData.label)})
-        </span>
-        <span class="legend-item"><span class="swatch-dashed"></span>Predicted (Unscaled)</span>
-        <span class="legend-item"><span class="swatch-dot"></span>Spike-risk hour</span>
-        ${histShadingLegend}
-      </div>
-      <div class="chart-wrap" id="chart-history"></div>
-      <div class="table-wrap">
-        <table>
-          <thead>
-            <tr>
-              <th>Local Date</th>
-              <th>Actual Avg</th>
-              <th>Predicted Avg</th>
-              <th>Diff</th>
-              <th>Hourly MAE</th>
-              <th>Actual Peak</th>
-              <th>Predicted Peak</th>
-              <th>Spike Hrs</th>
-            </tr>
-          </thead>
-          <tbody id="tbody-history"></tbody>
-        </table>
       </div>
     `;
+
+    if (filteredEvaluated > 0) {
+      const hasHistWeekend = histDates.some((d) => isWeekendDate(d) && !histHolidays[d]);
+      const hasHistHoliday = histDates.some((d) => Boolean(histHolidays[d]));
+      const histShadingLegend =
+        (hasHistWeekend
+          ? '<span class="legend-item"><span class="swatch-weekend"></span>Weekend</span>'
+          : "") +
+        (hasHistHoliday
+          ? '<span class="legend-item"><span class="swatch-holiday"></span>Holiday</span>'
+          : "");
+
+      bodyHtml = `
+        ${filtersHtml}
+        <div class="metrics-grid">
+          <div class="metric-box">
+            <div class="metric-label">Hourly MAE</div>
+            <div class="metric-value">${fmt(filteredMetrics.mae_ckwh, 2, " c/kWh")}</div>
+          </div>
+          <div class="metric-box">
+            <div class="metric-label">Hourly RMSE</div>
+            <div class="metric-value">${fmt(filteredMetrics.rmse_ckwh, 2, " c/kWh")}</div>
+          </div>
+          <div class="metric-box">
+            <div class="metric-label">Daily Avg MAE</div>
+            <div class="metric-value">${fmt(filteredMetrics.daily_avg_mae_ckwh, 2, " c/kWh")}</div>
+          </div>
+          <div class="metric-box">
+            <div class="metric-label">Bias (Pred-Act)</div>
+            <div class="metric-value">${fmtSigned(filteredMetrics.bias_ckwh, 2, " c/kWh")}</div>
+          </div>
+          <div class="metric-box">
+            <div class="metric-label">Hourly R²</div>
+            <div class="metric-value">${fmt(filteredMetrics.r2, 3)}</div>
+          </div>
+          <div class="metric-box">
+            <div class="metric-label">Avg Lead Time</div>
+            <div class="metric-value">${fmt(filteredMetrics.avg_lead_hours, 1, " h")}</div>
+          </div>
+        </div>
+        <div class="legend">
+          <span class="legend-item">
+            <span class="swatch" style="background:var(--actual)"></span>Actual (Nord Pool / Elering)
+          </span>
+          <span class="legend-item">
+            <span class="swatch" style="background:var(--pred)"></span>Archived Prediction (${esc(hData.label)})
+          </span>
+          <span class="legend-item"><span class="swatch-dashed"></span>Predicted (Unscaled)</span>
+          <span class="legend-item"><span class="swatch-dot"></span>Spike-risk hour</span>
+          ${histShadingLegend}
+        </div>
+        <div class="chart-wrap" id="chart-history"></div>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Local Date</th>
+                <th>Actual Avg</th>
+                <th>Predicted Avg</th>
+                <th>Diff</th>
+                <th>Hourly MAE</th>
+                <th>Actual Peak</th>
+                <th>Predicted Peak</th>
+                <th>Spike Hrs</th>
+              </tr>
+            </thead>
+            <tbody id="tbody-history"></tbody>
+          </table>
+        </div>
+      `;
+    } else {
+      bodyHtml = `
+        ${filtersHtml}
+        <div class="empty-state">
+          <strong>No evaluated predictions in the selected date range.</strong>
+          Try expanding the date filter or selecting a preset above.
+        </div>
+      `;
+    }
   } else {
     const firstIssued = summary.first_issued_at;
     let firstAvailableText = "";
@@ -1183,7 +1431,45 @@ function renderHistoryCard(parent) {
   });
 
   if (evaluated > 0) {
-    buildInteractiveChart(histHourly, card.querySelector("#chart-history"), {
+    card.querySelectorAll("#history-presets .pill-btn").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const preset = btn.getAttribute("data-range-preset");
+        if (preset && preset !== state.historyPreset) {
+          state.historyPreset = preset;
+          renderAll();
+        }
+      });
+    });
+
+    const startInput = card.querySelector("#history-date-start");
+    const endInput = card.querySelector("#history-date-end");
+    const applyDateInputChange = (changed) => {
+      let nextStart = startInput ? startInput.value : dateRange.start;
+      let nextEnd = endInput ? endInput.value : dateRange.end;
+      if (!nextStart || !nextEnd) {
+        if (startInput) startInput.value = dateRange.start || "";
+        if (endInput) endInput.value = dateRange.end || "";
+        return;
+      }
+      if (dateMeta.minDate && nextStart < dateMeta.minDate) nextStart = dateMeta.minDate;
+      if (dateMeta.maxDate && nextStart > dateMeta.maxDate) nextStart = dateMeta.maxDate;
+      if (dateMeta.minDate && nextEnd < dateMeta.minDate) nextEnd = dateMeta.minDate;
+      if (dateMeta.maxDate && nextEnd > dateMeta.maxDate) nextEnd = dateMeta.maxDate;
+      if (nextStart > nextEnd) {
+        if (changed === "start") nextEnd = nextStart;
+        else nextStart = nextEnd;
+      }
+      state.historyPreset = "custom";
+      state.historyDateStart = nextStart;
+      state.historyDateEnd = nextEnd;
+      renderAll();
+    };
+    if (startInput) startInput.addEventListener("change", () => applyDateInputChange("start"));
+    if (endInput) endInput.addEventListener("change", () => applyDateInputChange("end"));
+  }
+
+  if (evaluated > 0 && filteredEvaluated > 0) {
+    buildInteractiveChart(filteredHourly, card.querySelector("#chart-history"), {
       holidays: histHolidays,
       renderTooltip: (h) => {
         const localDate = h.local_time ? h.local_time.slice(0, 10) : "";
@@ -1212,7 +1498,7 @@ function renderHistoryCard(parent) {
     });
 
     const tbody = card.querySelector("#tbody-history");
-    for (const d of hData.daily || []) {
+    for (const d of filteredDaily) {
       const tr = document.createElement("tr");
       const hName = histHolidays[d.date];
       if (hName) tr.className = "row-holiday";

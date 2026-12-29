@@ -65,6 +65,13 @@ h2 {
   font-size: 0.92rem;
 }
 
+.header-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
 .pill-group {
   display: flex;
   flex-wrap: wrap;
@@ -85,11 +92,13 @@ h2 {
   display: inline-flex;
   align-items: center;
   gap: 6px;
+  text-decoration: none;
 }
 
 .pill-btn:hover {
   border-color: #3b4f7a;
   color: var(--text);
+  text-decoration: none;
 }
 
 .pill-btn.active {
@@ -98,16 +107,54 @@ h2 {
   color: var(--text);
 }
 
-.pill-dot {
-  width: 6px;
-  height: 6px;
-  border-radius: 50%;
-  background: #475569;
-  display: inline-block;
+.github-icon {
+  flex-shrink: 0;
 }
 
-.pill-dot.ready {
-  background: var(--good);
+.history-filters {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 14px;
+}
+
+.history-presets .pill-btn {
+  padding: 5px 11px;
+  font-size: 0.8rem;
+}
+
+.date-range-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.date-sep {
+  color: var(--muted);
+  font-size: 0.84rem;
+}
+
+.date-input {
+  background: var(--surface);
+  color: var(--text);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 5px 9px;
+  font-family: inherit;
+  font-size: 0.82rem;
+  color-scheme: dark;
+  transition: border-color 0.15s ease;
+}
+
+.date-input:hover {
+  border-color: #3b4f7a;
+}
+
+.date-input:focus {
+  outline: none;
+  border-color: var(--actual);
 }
 
 .zone-card {
@@ -408,8 +455,15 @@ tr.row-holiday td {
     gap: 6px;
   }
 
-  #zone-switcher {
+  .header-controls {
     width: 100%;
+    flex-wrap: nowrap;
+    gap: 6px;
+  }
+
+  #zone-switcher {
+    flex: 1 1 auto;
+    width: auto;
   }
 
   #zone-switcher .pill-btn {
@@ -420,11 +474,40 @@ tr.row-holiday td {
     white-space: nowrap;
   }
 
+  .github-btn {
+    flex: 0 0 auto;
+    padding: 6px 8px;
+  }
+
+  .github-label {
+    display: none;
+  }
+
   #horizon-switcher .pill-btn {
     padding: 4px 8px;
     font-size: 0.74rem;
-    gap: 4px;
     white-space: nowrap;
+  }
+
+  .history-filters {
+    gap: 8px;
+    margin-bottom: 10px;
+  }
+
+  .history-presets .pill-btn {
+    padding: 4px 9px;
+    font-size: 0.74rem;
+  }
+
+  .date-range-group {
+    width: 100%;
+  }
+
+  .date-input {
+    flex: 1 1 0;
+    min-width: 0;
+    padding: 4px 7px;
+    font-size: 0.76rem;
   }
 
   .zone-card {
