@@ -1,0 +1,81 @@
+{
+  "generated_at": "2027-01-02T07:43:14Z",
+  "unit": "c/kWh",
+  "vat_included": false,
+  "resolution": "1h",
+  "zones": [
+    "LV",
+    "EE",
+    "LT"
+  ],
+  "files": {
+    "lv": {
+      "forecast": "lv/forecast.json",
+      "prediction": "lv/prediction.json",
+      "prediction_scaled": "lv/prediction_scaled.json",
+      "averages": "lv/averages.json",
+      "history": "lv/history.json"
+    },
+    "ee": {
+      "forecast": "ee/forecast.json",
+      "prediction": "ee/prediction.json",
+      "prediction_scaled": "ee/prediction_scaled.json",
+      "averages": "ee/averages.json",
+      "history": "ee/history.json"
+    },
+    "lt": {
+      "forecast": "lt/forecast.json",
+      "prediction": "lt/prediction.json",
+      "prediction_scaled": "lt/prediction_scaled.json",
+      "averages": "lt/averages.json",
+      "history": "lt/history.json"
+    }
+  },
+  "model_metrics": {
+    "shared": {
+      "wind": {
+        "mae_mw": 219.011,
+        "r2": 0.7761,
+        "best_iteration": 409.0,
+        "train_rows": 34965.0,
+        "filled_rows": 315.0
+      },
+      "hydro": {
+        "mae_mw": 109.095,
+        "r2": 0.4035,
+        "best_iteration": 64.0,
+        "train_rows": 34965.0,
+        "filled_rows": 315.0
+      }
+    },
+    "zones": {
+      "lv": {
+        "holdout_30d_mae_ckwh": 2.9407,
+        "holdout_30d_rmse_ckwh": 3.6701,
+        "holdout_30d_r2": 0.7219,
+        "random_10pct_mae_ckwh": 1.8419,
+        "random_10pct_r2": 0.8328,
+        "best_iteration": 1800.0,
+        "train_rows": 35111.0
+      },
+      "ee": {
+        "holdout_30d_mae_ckwh": 3.2832,
+        "holdout_30d_rmse_ckwh": 4.1287,
+        "holdout_30d_r2": 0.6227,
+        "random_10pct_mae_ckwh": 1.8418,
+        "random_10pct_r2": 0.8302,
+        "best_iteration": 1800.0,
+        "train_rows": 35111.0
+      },
+      "lt": {
+        "holdout_30d_mae_ckwh": 4.6744,
+        "holdout_30d_rmse_ckwh": 6.8977,
+        "holdout_30d_r2": 0.6014,
+        "random_10pct_mae_ckwh": 1.8318,
+        "random_10pct_r2": 0.842,
+        "best_iteration": 1800.0,
+        "train_rows": 35111.0
+      }
+    }
+  }
+}
